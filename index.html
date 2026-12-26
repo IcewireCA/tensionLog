@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<!-- tensionLog PWA — app v0.5 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>tensionLog — Racquet String FFT</title>
+<meta name="description" content="Live FFT and sustain-tone frequency readout for racquet strings.">
+<meta name="theme-color" content="#070d1f">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="tensionLog">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<style>
+  :root{
+    --panel:rgba(255,255,255,.045);
+    --panel-2:rgba(255,255,255,.07);
+    --stroke:rgba(255,255,255,.10);
+    --ink:#eef3ff;
+    --muted:#8e9cc0;
+    --cyan:#7bd4ff;
+  }
+  *{box-sizing:border-box}
+  html{color-scheme:dark}
+  body{
+    margin:0;
+    min-height:100vh; min-height:100dvh;
+    font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+    color:var(--ink);
+    background:
+      radial-gradient(1100px 650px at 12% -10%, #1c2b63 0%, transparent 60%),
+      radial-gradient(900px 600px at 110% 110%, #15234f 0%, transparent 55%),
+      linear-gradient(165deg, #080e20, #0b1330 55%, #070c1c);
+    -webkit-font-smoothing:antialiased;
+    padding:max(14px, env(safe-area-inset-top)) 14px max(18px, env(safe-area-inset-bottom));
+  }
+  .app{
+    max-width:680px; margin:0 auto;
+    display:flex; flex-direction:column; gap:13px;
+  }
+  header.top{
+    display:flex; align-items:flex-end; justify-content:space-between; gap:12px;
+    padding:4px 4px 2px;
+  }
+  .icon-btn{
+    appearance:none; -webkit-appearance:none;
+    width:44px; height:44px; flex:0 0 auto;
+    display:flex; align-items:center; justify-content:center;
+    border:1px solid var(--stroke); border-radius:14px;
+    background:var(--panel-2); color:var(--ink);
+    cursor:pointer; -webkit-tap-highlight-color:transparent;
+    transition:filter .12s ease, transform .1s ease;
+  }
+  .icon-btn:hover{ filter:brightness(1.12) }
+  .icon-btn:active{ transform:scale(.96) }
+  .icon-btn svg{ display:block }
+  .eyebrow{
+    margin:0 0 3px; font-size:11px; letter-spacing:.16em; text-transform:uppercase;
+    color:var(--muted); font-weight:600;
+  }
+  h1{ margin:0; font-size:25px; font-weight:650; letter-spacing:-.015em; }
+
+  .panel{
+    background:var(--panel);
+    border:1px solid var(--stroke);
+    border-radius:20px;
+    padding:13px 13px 12px;
+    backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+    box-shadow:0 18px 50px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.06);
+  }
+  .panel-head{
+    display:flex; align-items:baseline; gap:10px;
+    padding:1px 3px 9px;
+  }
+  .label{
+    font-size:11px; letter-spacing:.15em; text-transform:uppercase;
+    color:var(--muted); font-weight:650;
+  }
+  .canvas-wrap{
+    position:relative; border-radius:14px; overflow:hidden;
+    background:rgba(3,8,24,.52);
+    border:1px solid rgba(255,255,255,.055);
+  }
+  canvas{display:block; width:100%}
+  #fft{height:300px}
+  @media (max-width:480px){ #fft{height:240px} }
+
+  .hint{
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    text-align:center; padding:18px 26px;
+    font-size:13px; line-height:1.55; color:var(--muted);
+    background:rgba(4,8,22,.30);
+    pointer-events:none;
+  }
+  .hint b{ color:#c7d6f5; font-weight:600 }
+  .hint[hidden]{display:none}
+
+  .readout{ padding:12px 4px 2px }
+  .freq-row{display:flex; align-items:baseline; gap:7px}
+  .big{
+    font-variant-numeric:tabular-nums; font-feature-settings:"tnum" 1;
+    font-size:clamp(34px, 9.5vw, 46px); font-weight:650; letter-spacing:-.025em; line-height:1;
+    color:var(--ink); transition:color .15s ease, text-shadow .15s ease;
+  }
+  .big.live{ color:#e4f4ff; text-shadow:0 0 26px rgba(123,212,255,.55) }
+  .big.held{ color:rgba(238,243,255,.48); text-shadow:none }
+  .big.idle{ color:rgba(238,243,255,.30); font-weight:450; text-shadow:none }
+  .unit{ font-size:16px; color:var(--muted); font-weight:550 }
+
+  .actions{ display:flex; gap:10px; flex-wrap:wrap }
+  .btn{
+    appearance:none; -webkit-appearance:none;
+    border:1px solid var(--stroke);
+    background:var(--panel-2);
+    color:var(--ink); font:inherit; font-weight:600; font-size:14.5px;
+    padding:12px 16px; border-radius:14px; min-height:46px;
+    flex:1 1 auto; cursor:pointer;
+    transition:filter .12s ease, transform .1s ease;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .btn:hover{ filter:brightness(1.12) }
+  .btn:active{ transform:scale(.98) }
+  .btn:disabled{ opacity:.42; cursor:default; filter:none; transform:none }
+  .btn.primary{
+    background:linear-gradient(180deg, #4b8dff, #2f6de0);
+    border-color:rgba(110,168,255,.65);
+    box-shadow:0 8px 24px rgba(47,109,224,.35);
+  }
+  .btn.primary.rec{
+    background:linear-gradient(180deg, #e05555, #b83232);
+    border-color:rgba(255,120,120,.6);
+    box-shadow:0 8px 24px rgba(200,50,50,.32);
+  }
+
+  .err{
+    margin:0; padding:10px 13px; border-radius:12px; font-size:13px; line-height:1.5;
+    background:rgba(255,93,93,.12); border:1px solid rgba(255,93,93,.35); color:#ffb9b9;
+  }
+  .err[hidden]{display:none}
+
+  .sheet{
+    position:fixed; inset:0; z-index:30; overflow:auto;
+    background:
+      radial-gradient(1100px 650px at 12% -10%, #1c2b63 0%, transparent 60%),
+      radial-gradient(900px 600px at 110% 110%, #15234f 0%, transparent 55%),
+      linear-gradient(165deg, #080e20, #0b1330 55%, #070c1c);
+    padding:max(14px, env(safe-area-inset-top)) 14px max(18px, env(safe-area-inset-bottom));
+  }
+  .sheet[hidden]{ display:none }
+  .sheet-inner{
+    max-width:680px; margin:0 auto;
+    display:flex; flex-direction:column; gap:13px;
+  }
+  .sheet-head{
+    display:flex; align-items:center; justify-content:space-between; gap:12px;
+    padding:4px 4px 2px;
+  }
+  .sheet-head h2{ margin:0; font-size:23px; font-weight:650; letter-spacing:-.015em; }
+  .btn.small{ flex:0 0 auto; min-height:38px; padding:8px 16px; font-size:14px; }
+  .howto{ width:100%; }
+  .help{
+    padding:13px 15px; border-radius:14px; font-size:14px; line-height:1.6; color:#c7d6f5;
+    background:var(--panel); border:1px solid var(--stroke);
+  }
+  .help[hidden]{ display:none }
+  .set-sec{ display:flex; flex-direction:column; gap:11px; margin-top:2px; }
+  .set-sec h3{ margin:0; padding:0 3px 1px; }
+  .field{ display:flex; flex-direction:column; gap:6px; }
+  .fname{
+    display:flex; justify-content:space-between; align-items:baseline; gap:10px; padding:0 3px;
+    font-size:14px; font-weight:600; color:rgba(238,243,255,.88);
+  }
+  .funit{ font-size:12.5px; font-weight:550; color:var(--muted); }
+  .num{
+    appearance:textfield; -moz-appearance:textfield; -webkit-appearance:none;
+    width:100%; min-height:46px; padding:11px 14px; border-radius:14px;
+    border:1px solid var(--stroke); background:rgba(255,255,255,.03);
+    color:var(--ink); font:inherit; font-size:16px; font-weight:600;
+    font-variant-numeric:tabular-nums; -webkit-tap-highlight-color:transparent;
+  }
+  .num::-webkit-outer-spin-button, .num::-webkit-inner-spin-button{ -webkit-appearance:none; margin:0 }
+  .num:focus{ outline:2px solid rgba(110,168,255,.6); outline-offset:1px }
+  .fhint{ margin:-3px 3px 0; font-size:12.5px; line-height:1.4; color:var(--muted); }
+  @media (prefers-reduced-motion: reduce){
+    *{ transition:none !important }
+  }
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="top">
+    <div>
+      <p class="eyebrow">Racquet string analyser</p>
+      <h1>tensionLog</h1>
+    </div>
+    <button id="settingsBtn" class="icon-btn" type="button" aria-label="Settings" title="Settings">
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="3"></circle>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+      </svg>
+    </button>
+  </header>
+
+  <section class="panel">
+    <div class="panel-head">
+      <span class="label" id="updateHeading">100 ms update</span>
+    </div>
+    <div class="canvas-wrap">
+      <canvas id="fft" aria-label="Real-time frequency spectrum"></canvas>
+      <div class="hint" id="hint"><div>Tap <b>Start mic</b>, then ping a string.</div></div>
+    </div>
+    <div class="readout">
+      <div class="freq-row">
+        <span class="big idle" id="freq">–</span><span class="unit">Hz</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="actions">
+    <button id="micBtn" class="btn primary" type="button">Start mic</button>
+  </section>
+
+  <p class="err" id="err" hidden></p>
+</main>
+
+<div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+  <div class="sheet-inner">
+    <header class="sheet-head">
+      <h2 id="sheetTitle">Settings</h2>
+      <button id="doneBtn" class="btn small" type="button">Done</button>
+    </header>
+    <button id="howBtn" class="btn howto" type="button" aria-expanded="false" aria-controls="helpText">How to use</button>
+    <div class="help" id="helpText" hidden>After turning on mic, strike the strings in the middle of the racquet in the center of the strings.  Repeat again to see that the freq is repeatable.</div>
+    <section class="set-sec" aria-labelledby="sustainTitle">
+      <h3 class="label" id="sustainTitle">Sustain detection</h3>
+      <div class="field">
+        <label class="fname" for="sustainDominance"><span>Sustain dominance</span><span class="funit">dB</span></label>
+        <input id="sustainDominance" class="num" type="number" inputmode="decimal" step="any" min="0" max="60" autocomplete="off" aria-describedby="sustainDominanceHint">
+        <p class="fhint" id="sustainDominanceHint">How far the dominant tone must be above the next-higher tone (0–60 dB).</p>
+      </div>
+      <div class="field">
+        <label class="fname" for="sustainTime"><span>Sustain time</span><span class="funit">ms</span></label>
+        <input id="sustainTime" class="num" type="number" inputmode="numeric" step="any" min="0" max="5000" autocomplete="off" aria-describedby="sustainTimeHint">
+        <p class="fhint" id="sustainTimeHint">How long the dominance must hold before the reading updates (0–5000 ms).</p>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var TICK_MS = 100;
+  var FFT_SIZE = 4096;
+  var MIN_HZ = 100;
+  var MAX_HZ = 1500;
+  var PEAK_DB_MIN = -100;
+  var SUSTAIN_DOM_DB = 20;      // default sustainDominance (dB)
+  var SUSTAIN_TIME_MS = 200;    // default sustainTime (ms)
+  var SUSTAIN_DOM_MIN = 0, SUSTAIN_DOM_MAX = 60;
+  var SUSTAIN_TIME_MIN = 0, SUSTAIN_TIME_MAX = 5000;
+  var STORE_DOM = "tensionlog.sustainDominance";
+  var STORE_TIME = "tensionlog.sustainTime";
+  var DB_TOP = -10;
+  var DB_BOT = -110;
+
+  var els = {
+    fft: document.getElementById("fft"),
+    freq: document.getElementById("freq"),
+    hint: document.getElementById("hint"),
+    micBtn: document.getElementById("micBtn"),
+    err: document.getElementById("err"),
+    settingsBtn: document.getElementById("settingsBtn"),
+    sheet: document.getElementById("sheet"),
+    doneBtn: document.getElementById("doneBtn"),
+    howBtn: document.getElementById("howBtn"),
+    helpText: document.getElementById("helpText"),
+    domInput: document.getElementById("sustainDominance"),
+    timeInput: document.getElementById("sustainTime")
+  };
+
+  var state = {
+    running: false,
+    ctx: null,
+    analyser: null,
+    sink: null,
+    stream: null,
+    source: null,
+    fftSize: FFT_SIZE,
+    freqBuf: null,
+    binHz: 0,
+    windowMs: 0,
+    sampleRate: 0,
+    tones: null,
+    sustainDominance: SUSTAIN_DOM_DB,
+    sustainTime: SUSTAIN_TIME_MS,
+    sustain: { active: false, freq: null, db: null, bin: null, gapStart: null },
+    lastFreq: null,
+    nextTick: 0,
+    timer: null,
+    wakeLock: null
+  };
+
+  // ---------- helpers ----------
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function setErr(msg) {
+    if (msg) { els.err.textContent = msg; els.err.hidden = false; }
+    else { els.err.textContent = ""; els.err.hidden = true; }
+  }
+  function niceCeil(v) {
+    var p = Math.pow(10, Math.floor(Math.log10(v)));
+    var steps = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
+    for (var i = 0; i < steps.length; i++) {
+      if (steps[i] * p >= v - 1e-9) return steps[i] * p;
+    }
+    return 10 * p;
+  }
+  function niceStep(raw) {
+    var p = Math.pow(10, Math.floor(Math.log10(raw)));
+    var steps = [1, 2, 2.5, 5, 10];
+    for (var i = 0; i < steps.length; i++) {
+      if (steps[i] * p >= raw - 1e-9) return steps[i] * p;
+    }
+    return 10 * p;
+  }
+  function fmtHzTick(f) {
+    if (f >= 1000) {
+      var k = f / 1000;
+      return (Math.abs(k - Math.round(k)) < 0.05 ? Math.round(k) : k.toFixed(1)) + "k";
+    }
+    return String(Math.round(f));
+  }
+
+  // ---------- audio ----------
+  function ensureCtx() {
+    if (!state.ctx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return Promise.reject(new Error("Web Audio is not supported in this browser."));
+      state.ctx = new AC();
+      state.sink = state.ctx.createGain();
+      state.sink.gain.value = 0; // keeps the graph pulling audio without making sound
+      state.sink.connect(state.ctx.destination);
+      state.sampleRate = state.ctx.sampleRate;
+    }
+    var ctx = state.ctx;
+    if (ctx.state === "suspended") {
+      return ctx.resume().then(function () { return ctx; }, function () { return ctx; });
+    }
+    return Promise.resolve(ctx);
+  }
+
+  function ensureAnalyser() {
+    var ctx = state.ctx;
+    if (!state.analyser) {
+      var a = ctx.createAnalyser();
+      a.fftSize = state.fftSize;
+      a.smoothingTimeConstant = 0.15;
+      a.connect(state.sink);
+      state.analyser = a;
+      state.freqBuf = new Float32Array(a.frequencyBinCount);
+      state.binHz = ctx.sampleRate / a.fftSize;
+      state.windowMs = 1000 * a.fftSize / ctx.sampleRate;
+    }
+    return state.analyser;
+  }
+
+  function stopSource() {
+    if (state.stream) {
+      try { state.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* ignore */ }
+      state.stream = null;
+    }
+    if (state.source) {
+      try { state.source.disconnect(); } catch (e) { /* ignore */ }
+      state.source = null;
+    }
+    if (state.wakeLock) {
+      try { state.wakeLock.release(); } catch (e) { /* ignore */ }
+      state.wakeLock = null;
+    }
+  }
+
+  function micErrorText(err) {
+    var name = (err && err.name) || "";
+    if (name === "NotAllowedError" || name === "PermissionDeniedError" || name === "SecurityError") {
+      return "Microphone access was blocked. Allow microphone permission for this site (lock icon in the address bar), then tap “Start mic” again.";
+    }
+    if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+      return "No microphone was found on this device.";
+    }
+    if (name === "NotReadableError" || name === "TrackStartError") {
+      return "The microphone is busy or unavailable. Close other apps or tabs using it and try again.";
+    }
+    return "Microphone error: " + ((err && err.message) || "could not start the microphone.");
+  }
+
+  function startMic() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      return Promise.reject(new Error("This browser has no microphone API here. Open the app over https:// or localhost."));
+    }
+    return ensureCtx().then(function (ctx) {
+      return navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+          channelCount: 1
+        },
+        video: false
+      }).then(function (stream) {
+        if (ctx.state === "suspended") { ctx.resume().catch(function () {}); }
+        stopSource();
+        ensureAnalyser();
+        var src = ctx.createMediaStreamSource(stream);
+        src.connect(state.analyser);
+        state.stream = stream;
+        state.source = src;
+
+        resetReadout();
+        startRunning();
+        els.micBtn.textContent = "Stop mic";
+        els.micBtn.classList.add("rec");
+
+        if (navigator.wakeLock && !state.wakeLock) {
+          try {
+            navigator.wakeLock.request("screen").then(function (wl) {
+              if (state.stream) state.wakeLock = wl; else wl.release().catch(function () {});
+            }).catch(function () {});
+          } catch (e) { /* optional */ }
+        }
+      });
+    });
+  }
+
+  function stopMic() {
+    stopSource();
+    stopRunning();
+    els.micBtn.textContent = "Start mic";
+    els.micBtn.classList.remove("rec");
+    els.hint.hidden = false;
+    resetReadout();
+    drawFFT();
+  }
+
+  function resetReadout() {
+    state.lastFreq = null;
+    state.sustain.active = false;
+    state.sustain.freq = null;
+    state.sustain.db = null;
+    state.sustain.bin = null;
+    state.sustain.gapStart = null;
+    els.freq.textContent = "–";
+    els.freq.className = "big idle";
+  }
+
+  // ---------- analysis ----------
+  // The two highest local maxima ("tones") of the dB spectrum in [minHz, maxHz].
+  // A tone is a bin whose level is >= both immediate neighbours; ties go to the
+  // lower-frequency bin, and the range edges compare only with their single
+  // in-range neighbour. Each tone is refined by parabolic interpolation.
+  function findTones(freq, binHz, minHz, maxHz) {
+    var n = freq.length;
+    var k0 = Math.max(1, Math.ceil(minHz / binHz));
+    var k1 = Math.min(n - 2, Math.floor(maxHz / binHz));
+    if (k1 < k0) return { largest: null, second: null };
+
+    var best = null, second = null;
+    for (var k = k0; k <= k1; k++) {
+      var v = freq[k];
+      if (!isFinite(v)) continue;
+      var ok;
+      if (k === k0) ok = (v >= freq[k + 1]);
+      else if (k === k1) ok = (v > freq[k - 1]);
+      else ok = (v > freq[k - 1] && v >= freq[k + 1]);
+      if (!ok) continue;
+      if (!best || v > best.v) { second = best; best = { k: k, v: v }; }
+      else if (!second || v > second.v) { second = { k: k, v: v }; }
+    }
+    if (!best) return { largest: null, second: null };
+    return {
+      largest: refineTone(best.k, freq, binHz),
+      second: second ? refineTone(second.k, freq, binHz) : null
+    };
+  }
+
+  // Parabolic interpolation on the dB values of the peak bin and its neighbours.
+  function refineTone(k, freq, binHz) {
+    var alpha = freq[k - 1], beta = freq[k], gamma = freq[k + 1];
+    var denom = alpha - 2 * beta + gamma;
+    var delta = 0;
+    if (isFinite(denom) && denom !== 0) delta = 0.5 * (alpha - gamma) / denom;
+    delta = clamp(delta, -0.5, 0.5);
+    return { bin: k, freq: (k + delta) * binHz, db: beta };
+  }
+
+  function tick(tickTime) {
+    if (!state.analyser || !state.running) return;
+
+    var t = (typeof tickTime === "number") ? tickTime : performance.now();
+    state.analyser.getFloatFrequencyData(state.freqBuf);
+    var tones = findTones(state.freqBuf, state.binHz, MIN_HZ, MAX_HZ);
+    state.tones = tones;
+
+    var L = tones.largest;
+    var qualifies = false;
+    if (L && L.db > PEAK_DB_MIN) {
+      qualifies = !tones.second || (L.db - tones.second.db) >= state.sustainDominance;
+    }
+
+    if (qualifies) {
+      if (state.sustain.gapStart == null) state.sustain.gapStart = t;
+      if ((t - state.sustain.gapStart) >= state.sustainTime) {
+        // the rule has matured: sustain tone active, readout live (whole Hz)
+        state.sustain.active = true;
+        state.sustain.freq = L.freq;
+        state.sustain.db = L.db;
+        state.sustain.bin = L.bin;
+        state.lastFreq = Math.round(L.freq);
+        els.freq.textContent = String(state.lastFreq);
+        els.freq.className = "big live";
+        drawFFT();
+        return;
+      }
+    } else {
+      state.sustain.gapStart = null;
+    }
+
+    // not (yet) a sustain tone: no update; keep the last reading dimmed
+    state.sustain.active = false;
+    state.sustain.freq = null;
+    state.sustain.db = null;
+    state.sustain.bin = null;
+    if (state.lastFreq != null) {
+      els.freq.textContent = String(state.lastFreq);
+      els.freq.className = "big held";
+    } else {
+      els.freq.textContent = "–";
+      els.freq.className = "big idle";
+    }
+    drawFFT();
+  }
+
+  // ---------- loop ----------
+  function scheduleTick() {
+    var delay = Math.max(0, state.nextTick - performance.now());
+    state.timer = setTimeout(function () {
+      if (!state.running) return;
+      var now = performance.now();
+      while (state.nextTick <= now) state.nextTick += TICK_MS;
+      tick(state.nextTick - TICK_MS); // the scheduled time of this tick
+      if (state.running) scheduleTick();
+    }, delay);
+  }
+
+  function startRunning() {
+    if (state.running) return;
+    state.running = true;
+    els.hint.hidden = true;
+    state.nextTick = performance.now() + TICK_MS;
+    scheduleTick();
+  }
+
+  function stopRunning() {
+    state.running = false;
+    clearTimeout(state.timer);
+    state.timer = null;
+  }
+
+  // ---------- drawing ----------
+  function sizeCanvas(cv) {
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var rect = cv.getBoundingClientRect();
+    var w = Math.max(1, Math.round(rect.width));
+    var h = Math.max(1, Math.round(rect.height));
+    var pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+    if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
+    cv._w = w; cv._h = h; cv._dpr = dpr;
+  }
+
+  function setupCanvases() {
+    sizeCanvas(els.fft);
+    drawFFT();
+  }
+
+  function drawFFT() {
+    var cv = els.fft;
+    if (!cv._w) return;
+    var c = cv.getContext("2d");
+    c.setTransform(cv._dpr, 0, 0, cv._dpr, 0, 0);
+    var W = cv._w, H = cv._h;
+    c.clearRect(0, 0, W, H);
+
+    var L = 40, R = 12, T = 22, B = 22;
+    var pw = Math.max(10, W - L - R);
+    var ph = Math.max(10, H - T - B);
+    var xMin = MIN_HZ; // 100 Hz at the left edge
+    var xMax = niceCeil(Math.max(500, MAX_HZ)); // 1500 Hz at the right edge
+    function xAt(f) { return L + ((f - xMin) / (xMax - xMin)) * pw; }
+    var mono = "10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+
+    c.font = mono;
+    c.textBaseline = "middle";
+
+    // dB grid + labels
+    c.fillStyle = "rgba(158,172,206,.62)";
+    c.textAlign = "right";
+    c.fillText("dBFS", L - 6, T - 11);
+    for (var db = DB_TOP; db >= DB_BOT; db -= 20) {
+      var gy = T + ((DB_TOP - db) / (DB_TOP - DB_BOT)) * ph;
+      c.strokeStyle = db === DB_TOP ? "rgba(255,255,255,.13)" : "rgba(255,255,255,.06)";
+      c.lineWidth = 1;
+      c.beginPath(); c.moveTo(L, gy); c.lineTo(L + pw, gy); c.stroke();
+      c.fillStyle = "rgba(158,172,206,.62)";
+      c.textAlign = "right";
+      c.fillText(String(db), L - 6, gy);
+    }
+
+    // frequency grid + labels across 100–1500 Hz (e.g. 500, 1000, 1500 plus the 100 Hz left edge)
+    var step = niceStep((xMax - xMin) / 5);
+    var firstTick = Math.ceil(xMin / step) * step;
+    for (var f = firstTick; f <= xMax + step * 0.01; f += step) {
+      var gx = xAt(f);
+      c.strokeStyle = "rgba(255,255,255,.05)";
+      c.beginPath(); c.moveTo(gx, T); c.lineTo(gx, T + ph); c.stroke();
+      c.fillStyle = "rgba(158,172,206,.72)";
+      c.textAlign = "center";
+      c.textBaseline = "top";
+      c.fillText(fmtHzTick(f), gx, T + ph + 6);
+      c.textBaseline = "middle";
+    }
+    if (Math.abs(firstTick - xMin) > 0.5) {
+      c.fillStyle = "rgba(158,172,206,.72)";
+      c.textAlign = "center";
+      c.textBaseline = "top";
+      c.fillText(String(Math.round(xMin)), xAt(xMin), T + ph + 6);
+      c.textBaseline = "middle";
+    }
+    // spectrum (only while a session is running; nothing is held between sessions)
+    if (state.running && state.analyser && state.freqBuf && state.binHz) {
+      var bins = state.freqBuf.length;
+      var binHz = state.binHz;
+      var kStart = Math.max(1, Math.ceil(xMin / binHz));
+      var kEnd = Math.min(bins - 1, Math.floor(xMax / binHz));
+      var k, v, x, y;
+
+      c.beginPath();
+      c.moveTo(L, T + ph);
+      var lastX = L;
+      for (k = kStart; k <= kEnd; k++) {
+        v = state.freqBuf[k];
+        if (!isFinite(v) || v < DB_BOT) v = DB_BOT;
+        else if (v > DB_TOP) v = DB_TOP;
+        x = xAt(k * binHz);
+        y = T + ((DB_TOP - v) / (DB_TOP - DB_BOT)) * ph;
+        c.lineTo(x, y);
+        lastX = x;
+      }
+      c.lineTo(lastX, T + ph);
+      c.closePath();
+      var grad = c.createLinearGradient(0, T, 0, T + ph);
+      grad.addColorStop(0, "rgba(110,168,255,.34)");
+      grad.addColorStop(1, "rgba(110,168,255,.02)");
+      c.fillStyle = grad;
+      c.fill();
+
+      c.beginPath();
+      for (k = kStart; k <= kEnd; k++) {
+        v = state.freqBuf[k];
+        if (!isFinite(v) || v < DB_BOT) v = DB_BOT;
+        else if (v > DB_TOP) v = DB_TOP;
+        x = xAt(k * binHz);
+        y = T + ((DB_TOP - v) / (DB_TOP - DB_BOT)) * ph;
+        if (k === kStart) c.moveTo(x, y); else c.lineTo(x, y);
+      }
+      c.strokeStyle = "rgba(123,212,255,.92)";
+      c.lineWidth = 1.25;
+      c.lineJoin = "round";
+      c.stroke();
+
+      // sustain-tone highlight (F-4.3): trace segment + dashed guide + peak dot
+      var sus = state.sustain;
+      if (sus.active && sus.bin != null && isFinite(sus.db) && isFinite(sus.freq)) {
+        var hkStart = Math.max(kStart, sus.bin - 3);
+        var hkEnd = Math.min(kEnd, sus.bin + 3);
+        var hk;
+        c.beginPath();
+        for (hk = hkStart; hk <= hkEnd; hk++) {
+          var hv = state.freqBuf[hk];
+          if (!isFinite(hv) || hv < DB_BOT) hv = DB_BOT;
+          else if (hv > DB_TOP) hv = DB_TOP;
+          var hpx = xAt(hk * binHz);
+          var hpy = T + ((DB_TOP - hv) / (DB_TOP - DB_BOT)) * ph;
+          if (hk === hkStart) c.moveTo(hpx, hpy); else c.lineTo(hpx, hpy);
+        }
+        c.strokeStyle = "#7bd4ff";
+        c.lineWidth = 1.5;
+        c.lineJoin = "round";
+        c.stroke();
+
+        var hx = xAt(sus.freq);
+        var hdb = clamp(sus.db, DB_BOT, DB_TOP);
+        var hy = T + ((DB_TOP - hdb) / (DB_TOP - DB_BOT)) * ph;
+
+        c.beginPath();
+        c.setLineDash([3, 3]);
+        c.strokeStyle = "rgba(123,212,255,.55)";
+        c.lineWidth = 1;
+        c.moveTo(hx, T + ph);
+        c.lineTo(hx, hy);
+        c.stroke();
+        c.setLineDash([]);
+
+        c.beginPath();
+        c.arc(hx, hy, 4, 0, Math.PI * 2);
+        c.fillStyle = "#7bd4ff";
+        c.fill();
+      }
+    }
+  }
+
+  // ---------- events ----------
+  els.micBtn.addEventListener("click", function () {
+    if (state.stream) { stopMic(); return; }
+    setErr("");
+    els.micBtn.disabled = true;
+    startMic().catch(function (err) {
+      setErr(micErrorText(err));
+      stopSource();
+      if (!state.running) els.hint.hidden = false;
+    }).then(function () {
+      els.micBtn.disabled = false;
+    });
+  });
+
+  // ---------- sustain detection settings ----------
+  function validSetting(v, lo, hi) {
+    return typeof v === "number" && isFinite(v) && v >= lo && v <= hi;
+  }
+  function parseSetting(raw) {
+    if (typeof raw !== "string" || raw.trim() === "") return NaN;
+    return Number(raw);
+  }
+  function readStored(key, def, lo, hi) {
+    try {
+      var raw = localStorage.getItem(key);
+      if (raw == null) return def;
+      var v = Number(raw);
+      return validSetting(v, lo, hi) ? v : def;
+    } catch (e) { return def; }
+  }
+  function storeSetting(key, v) {
+    try { localStorage.setItem(key, String(v)); } catch (e) { /* ignore */ }
+  }
+  function setSustainDominance(raw, save) {
+    var v = parseSetting(raw);
+    if (validSetting(v, SUSTAIN_DOM_MIN, SUSTAIN_DOM_MAX)) {
+      state.sustainDominance = v;
+      if (save) storeSetting(STORE_DOM, v);
+    }
+    els.domInput.value = String(state.sustainDominance);
+  }
+  function setSustainTime(raw, save) {
+    var v = parseSetting(raw);
+    if (validSetting(v, SUSTAIN_TIME_MIN, SUSTAIN_TIME_MAX)) {
+      state.sustainTime = v;
+      if (save) storeSetting(STORE_TIME, v);
+    }
+    els.timeInput.value = String(state.sustainTime);
+  }
+  els.domInput.addEventListener("change", function () {
+    setSustainDominance(this.value, true);
+  });
+  els.timeInput.addEventListener("change", function () {
+    setSustainTime(this.value, true);
+  });
+
+  // ---------- settings panel ----------
+  function openSettings() {
+    els.sheet.hidden = false;
+    try { els.doneBtn.focus(); } catch (e) { /* ignore */ }
+  }
+  function closeSettings() {
+    els.sheet.hidden = true;
+    try { els.settingsBtn.focus(); } catch (e) { /* ignore */ }
+  }
+  els.settingsBtn.addEventListener("click", openSettings);
+  els.doneBtn.addEventListener("click", closeSettings);
+  document.addEventListener("keydown", function (e) {
+    if ((e.key === "Escape" || e.key === "Esc") && !els.sheet.hidden) closeSettings();
+  });
+  els.howBtn.addEventListener("click", function () {
+    var show = els.helpText.hidden;
+    els.helpText.hidden = !show;
+    els.howBtn.setAttribute("aria-expanded", show ? "true" : "false");
+  });
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && state.running) tick();
+  });
+
+  window.addEventListener("resize", setupCanvases);
+  if (window.ResizeObserver) {
+    var pending = false;
+    var ro = new ResizeObserver(function () {
+      if (pending) return;
+      pending = true;
+      requestAnimationFrame(function () {
+        pending = false;
+        setupCanvases();
+      });
+    });
+    ro.observe(els.fft);
+  }
+
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("sw.js").catch(function (err) {
+        console.warn("SW registration failed:", err);
+      });
+    });
+  }
+
+  // ---------- boot ----------
+  setupCanvases();
+  setSustainDominance(String(readStored(STORE_DOM, SUSTAIN_DOM_DB, SUSTAIN_DOM_MIN, SUSTAIN_DOM_MAX)), false);
+  setSustainTime(String(readStored(STORE_TIME, SUSTAIN_TIME_MS, SUSTAIN_TIME_MIN, SUSTAIN_TIME_MAX)), false);
+})();
+</script>
+</body>
+</html>
