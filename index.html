@@ -1063,6 +1063,13 @@
   function tensionAt(f, job) {
     return job.referenceTensionLbf * Math.pow(f / job.referenceFreqHz, 2);
   }
+  // Tension of a measurement relative to its string job's current anchor.
+  // Computed at display time so editing the anchor updates every value.
+  function tensionFor(m, jobsById, fallbackJob) {
+    var j = (jobsById && jobsById[m.stringJobId]) || fallbackJob || null;
+    if (j && j.referenceFreqHz > 0) return tensionAt(m.freqHz, j);
+    return m.tensionLbf;
+  }
   function unitRange() {
     if (state.tensionUnit === "kg") {
       return { min: TENSION_MIN_LBF / LB_PER_KG, max: TENSION_MAX_LBF / LB_PER_KG,
@@ -1759,7 +1766,7 @@
       when.textContent = fmtDateTime(m.timestamp);
       var val = document.createElement("span");
       val.className = "hist-val";
-      val.textContent = m.freqHz + " Hz · " + fmtTension(m.tensionLbf);
+      val.textContent = m.freqHz + " Hz · " + fmtTension(tensionFor(m, jobsById, job));
       var del = document.createElement("button");
       del.type = "button";
       del.className = "del-btn";
@@ -1786,11 +1793,14 @@
     if (!data || !data.job || !data.rows.length) return;
 
     var job = data.job;
+    var jobsById = {};
+    (data.jobs || []).forEach(function (j) { jobsById[j.id] = j; });
     var seq = [];
     data.rows.forEach(function (m) {
       if (m.stringJobId !== job.id) return;
+      var T = tensionFor(m, jobsById, job);
       var v = state.chartUnit === "Hz" ? m.freqHz
-        : (state.chartUnit === "kg" ? m.tensionLbf / LB_PER_KG : m.tensionLbf);
+        : (state.chartUnit === "kg" ? T / LB_PER_KG : T);
       seq.push({ t: m.timestamp, v: v });
     });
     if (!seq.length) return;
@@ -1923,19 +1933,23 @@
   function exportCsv() {
     var r = activeRacquet();
     if (!r) return;
-    listMeasurements(r.id).then(function (rows) {
+    Promise.all([listMeasurements(r.id), listJobs(r.id)]).then(function (out) {
+      var rows = out[0], jobs = out[1];
       if (!rows.length) return;
+      var jobsById = {};
+      jobs.forEach(function (j) { jobsById[j.id] = j; });
       rows.sort(function (a, b) {
         return (a.timestamp - b.timestamp) || ((a.id || 0) - (b.id || 0));
       });
       var lines = ["Date,Time,Frequency (Hz),Tension (lb),Tension (kg)"];
       rows.forEach(function (m) {
+        var T = tensionFor(m, jobsById, null);
         lines.push([
           csvDate(m.timestamp),
           csvTime(m.timestamp),
           String(m.freqHz),
-          m.tensionLbf.toFixed(1),
-          (m.tensionLbf / LB_PER_KG).toFixed(1)
+          T.toFixed(1),
+          (T / LB_PER_KG).toFixed(1)
         ].join(","));
       });
       var csv = "\uFEFF" + lines.join("\r\n") + "\r\n";
