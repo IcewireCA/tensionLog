@@ -386,7 +386,6 @@
       <canvas id="histChart" aria-label="History chart"></canvas>
     </div>
     <div class="hist-list" id="histList"></div>
-    <button id="newJobBtn" class="btn" type="button">New string job</button>
   </div>
 </div>
 
@@ -418,9 +417,16 @@
 <div class="modal" id="reanchorModal" hidden role="dialog" aria-modal="true" aria-labelledby="reanchorTitle">
   <div class="modal-card">
     <h3 id="reanchorTitle">Re-anchor tension</h3>
-    <p class="modal-text" id="reanchorAt"></p>
-    <input id="reanchorInput" class="num" type="number" inputmode="decimal" step="any" autocomplete="off" aria-describedby="reanchorHint">
-    <p class="fhint" id="reanchorHint"></p>
+    <div class="field">
+      <label class="fname" for="reanchorFreq"><span>Frequency</span><span class="funit">Hz</span></label>
+      <input id="reanchorFreq" class="num" type="number" inputmode="decimal" step="any" autocomplete="off" aria-describedby="reanchorFreqHint">
+      <p class="fhint" id="reanchorFreqHint">The frequency of the anchor (100–1500 Hz).</p>
+    </div>
+    <div class="field">
+      <label class="fname" for="reanchorInput"><span>Tension</span><span class="funit" id="reanchorUnit">lb</span></label>
+      <input id="reanchorInput" class="num" type="number" inputmode="decimal" step="any" autocomplete="off" aria-describedby="reanchorHint">
+      <p class="fhint" id="reanchorHint"></p>
+    </div>
     <p class="err" id="reanchorErr" hidden></p>
     <div class="modal-actions">
       <button id="reanchorCancel" class="btn" type="button">Cancel</button>
@@ -503,7 +509,6 @@
     histList: document.getElementById("histList"),
     histAddBtn: document.getElementById("histAddBtn"),
     reanchorBtn: document.getElementById("reanchorBtn"),
-    newJobBtn: document.getElementById("newJobBtn"),
     segBtns: document.querySelectorAll(".seg-btn"),
     tensionModal: document.getElementById("tensionModal"),
     tensionInput: document.getElementById("tensionInput"),
@@ -517,7 +522,8 @@
     addRacquetCancel: document.getElementById("addRacquetCancel"),
     addRacquetOk: document.getElementById("addRacquetOk"),
     reanchorModal: document.getElementById("reanchorModal"),
-    reanchorAt: document.getElementById("reanchorAt"),
+    reanchorFreq: document.getElementById("reanchorFreq"),
+    reanchorUnit: document.getElementById("reanchorUnit"),
     reanchorInput: document.getElementById("reanchorInput"),
     reanchorHint: document.getElementById("reanchorHint"),
     reanchorErr: document.getElementById("reanchorErr"),
@@ -564,7 +570,6 @@
     historyOpen: false,
     histData: null,
     histRows: null,
-    reanchorFreq: null,
     confirmAction: null,
     renamingId: null
   };
@@ -1178,16 +1183,6 @@
       tx.objectStore("measurements").delete(id);
     });
   }
-  function dbClearCurrentJob(racquetId) {
-    return txRun("readwrite", function (tx) {
-      var s = tx.objectStore("racquets");
-      var g = s.get(racquetId);
-      g.onsuccess = function () {
-        var rec = g.result;
-        if (rec) { rec.currentJobId = null; s.put(rec); }
-      };
-    });
-  }
   function dbReanchorJob(jobId, freqHz, t0) {
     return txRun("readwrite", function (tx) {
       var s = tx.objectStore("stringJobs");
@@ -1634,15 +1629,7 @@
     var jobsById = {};
     jobs.forEach(function (j) { jobsById[j.id] = j; });
 
-    // latest measurement of the current job (for Re-anchor tension)
-    var latest = null;
-    if (job) {
-      for (var i = rowsAsc.length - 1; i >= 0; i--) {
-        if (rowsAsc[i].stringJobId === job.id) { latest = rowsAsc[i]; break; }
-      }
-    }
-    state.reanchorFreq = latest ? latest.freqHz : null;
-    els.reanchorBtn.disabled = !latest;
+    els.reanchorBtn.disabled = !job;
 
     var list = els.histList;
     while (list.firstChild) list.removeChild(list.firstChild);
@@ -1814,18 +1801,26 @@
 
   // ---------- dialog actions for history ----------
   function openReanchorModal() {
-    if (els.reanchorBtn.disabled || state.reanchorFreq == null) return;
-    els.reanchorAt.textContent = "At " + state.reanchorFreq + " Hz";
-    els.reanchorInput.value = "";
+    var job = state.currentJob;
+    if (!job) return;
+    els.reanchorFreq.value = String(Math.round(job.referenceFreqHz * 10) / 10);
+    els.reanchorInput.value = toDisplayTension(job.referenceTensionLbf).toFixed(1);
+    els.reanchorUnit.textContent = state.tensionUnit;
     els.reanchorErr.hidden = true;
     els.reanchorErr.textContent = "";
     els.reanchorHint.textContent =
-      "The actual tension at that reading, " + rangePair() + ".";
-    showModal(els.reanchorModal, els.reanchorInput);
+      "The actual tension at that frequency, " + rangePair() + ".";
+    showModal(els.reanchorModal, els.reanchorFreq);
   }
   function saveReanchorModal() {
     var job = state.currentJob;
-    if (!job || state.reanchorFreq == null) return;
+    if (!job) return;
+    var f = parseSetting(els.reanchorFreq.value);
+    if (!validSetting(f, MIN_HZ, MAX_HZ)) {
+      els.reanchorErr.textContent = "Enter a frequency from 100 to 1500 Hz.";
+      els.reanchorErr.hidden = false;
+      return;
+    }
     var v = parseSetting(els.reanchorInput.value);
     var rng = unitRange();
     if (!validSetting(v, rng.min, rng.max)) {
@@ -1835,26 +1830,12 @@
     }
     var t0 = fromDisplayTension(v);
     els.reanchorErr.hidden = true;
-    dbReanchorJob(job.id, state.reanchorFreq, t0).then(function () {
-      job.referenceFreqHz = state.reanchorFreq;
+    dbReanchorJob(job.id, f, t0).then(function () {
+      job.referenceFreqHz = f;
       job.referenceTensionLbf = t0;
       hideModal(els.reanchorModal);
       renderHistory();
     });
-  }
-  function askNewJob() {
-    var r = activeRacquet();
-    if (!r) return;
-    askConfirm("Start a new string job for " + r.name +
-      "? The next saved measurement will ask for the current tension.",
-      "Start", function () {
-        dbClearCurrentJob(r.id).then(function () {
-          r.currentJobId = null;
-          state.currentJob = null;
-          if (state.historyOpen) renderHistory();
-          updateSaveButton();
-        });
-      });
   }
   function setTensionUnit(u, save) {
     if (!validUnit(u)) return;
@@ -1870,8 +1851,9 @@
         "The tension this racquet was strung at, " + rangePair() + ".";
     }
     if (!els.reanchorModal.hidden) {
+      els.reanchorUnit.textContent = u;
       els.reanchorHint.textContent =
-        "The actual tension at that reading, " + rangePair() + ".";
+        "The actual tension at that frequency, " + rangePair() + ".";
     }
   }
   function requestPersist() {
@@ -1934,7 +1916,6 @@
   els.historyDoneBtn.addEventListener("click", closeHistory);
   els.histAddBtn.addEventListener("click", openAddRacquetModal);
   els.reanchorBtn.addEventListener("click", openReanchorModal);
-  els.newJobBtn.addEventListener("click", askNewJob);
   Array.prototype.forEach.call(els.segBtns, function (b) {
     b.addEventListener("click", function () {
       var u = b.getAttribute("data-unit");
@@ -1964,6 +1945,9 @@
   });
   els.reanchorSave.addEventListener("click", saveReanchorModal);
   els.reanchorInput.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); saveReanchorModal(); }
+  });
+  els.reanchorFreq.addEventListener("keydown", function (e) {
     if (e.key === "Enter") { e.preventDefault(); saveReanchorModal(); }
   });
   els.confirmCancel.addEventListener("click", closeConfirm);
