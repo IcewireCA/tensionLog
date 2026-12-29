@@ -436,6 +436,19 @@
   </div>
 </div>
 
+<div class="modal" id="exportModal" hidden role="dialog" aria-modal="true" aria-labelledby="exportTitle">
+  <div class="modal-card">
+    <h3 id="exportTitle">Export CSV</h3>
+    <p class="modal-text" id="exportFile"></p>
+    <p class="fhint" id="exportNote" hidden>Sharing is not available in this browser.</p>
+    <div class="modal-actions">
+      <button id="exportCancel" class="btn" type="button">Cancel</button>
+      <button id="exportShare" class="btn" type="button">Share…</button>
+      <button id="exportDownload" class="btn primary" type="button">Download</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal" id="confirmModal" hidden role="dialog" aria-modal="true">
   <div class="modal-card">
     <p class="modal-text" id="confirmText"></p>
@@ -533,6 +546,12 @@
     reanchorErr: document.getElementById("reanchorErr"),
     reanchorCancel: document.getElementById("reanchorCancel"),
     reanchorSave: document.getElementById("reanchorSave"),
+    exportModal: document.getElementById("exportModal"),
+    exportFile: document.getElementById("exportFile"),
+    exportNote: document.getElementById("exportNote"),
+    exportShare: document.getElementById("exportShare"),
+    exportDownload: document.getElementById("exportDownload"),
+    exportCancel: document.getElementById("exportCancel"),
     confirmModal: document.getElementById("confirmModal"),
     confirmText: document.getElementById("confirmText"),
     confirmCancel: document.getElementById("confirmCancel"),
@@ -557,6 +576,7 @@
     sustainTime: NOISE_PRESETS[NOISE_FILTER_DEFAULT].timeMs,
     noiseFilter: NOISE_FILTER_DEFAULT,
     pendingAddForSave: false,
+    pendingExport: null,
     sustain: { active: false, freq: null, db: null, bin: null, gapStart: null },
     lastFreq: null,
     nextTick: 0,
@@ -1956,27 +1976,51 @@
       var filename = csvFilename(r);
       var file = null;
       try { file = new File([csv], filename, { type: "text/csv" }); } catch (e) { file = null; }
-      if (file && navigator.share && navigator.canShare &&
-          navigator.canShare({ files: [file] })) {
-        try {
-          var p = navigator.share({ files: [file], title: filename });
-          if (p && p.catch) p.catch(function () { /* cancelled or failed: ignore */ });
-        } catch (e) { /* ignore */ }
-        return;
-      }
-      var blob = new Blob([csv], { type: "text/csv" });
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      a.style.display = "none";
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(function () {
-        try { document.body.removeChild(a); } catch (e) { /* ignore */ }
-        URL.revokeObjectURL(url);
-      }, 1000);
+      openExportDialog(csv, filename, file);
     });
+  }
+  function openExportDialog(csv, filename, file) {
+    state.pendingExport = { csv: csv, filename: filename, file: file };
+    els.exportFile.textContent = filename;
+    var canShare = false;
+    if (file && navigator.share && navigator.canShare) {
+      try { canShare = !!navigator.canShare({ files: [file] }); } catch (e) { canShare = false; }
+    }
+    els.exportShare.disabled = !canShare;
+    els.exportNote.hidden = canShare;
+    showModal(els.exportModal, canShare ? els.exportShare : els.exportDownload);
+  }
+  function closeExportDialog() {
+    state.pendingExport = null;
+    hideModal(els.exportModal);
+  }
+  function doExportShare() {
+    var pe = state.pendingExport;
+    if (!pe || !pe.file) return;
+    var file = pe.file, filename = pe.filename;
+    closeExportDialog();
+    try {
+      var p = navigator.share({ files: [file], title: filename });
+      if (p && p.catch) p.catch(function () { /* cancelled or failed: ignore */ });
+    } catch (e) { /* ignore */ }
+  }
+  function doExportDownload() {
+    var pe = state.pendingExport;
+    if (!pe) return;
+    var csv = pe.csv, filename = pe.filename;
+    closeExportDialog();
+    var blob = new Blob([csv], { type: "text/csv" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () {
+      try { document.body.removeChild(a); } catch (e) { /* ignore */ }
+      URL.revokeObjectURL(url);
+    }, 1000);
   }
 
   // ---------- dialog actions for history ----------
@@ -2130,6 +2174,9 @@
   els.addRacquetInput.addEventListener("keydown", function (e) {
     if (e.key === "Enter") { e.preventDefault(); submitAddRacquet(); }
   });
+  els.exportCancel.addEventListener("click", closeExportDialog);
+  els.exportShare.addEventListener("click", doExportShare);
+  els.exportDownload.addEventListener("click", doExportDownload);
   els.reanchorCancel.addEventListener("click", function () {
     hideModal(els.reanchorModal);
   });
@@ -2194,6 +2241,7 @@
       if (!modals[i].hidden) {
         if (modals[i] === els.tensionModal) state.pendingSave = null;
         if (modals[i] === els.addRacquetModal) state.pendingAddForSave = false;
+        if (modals[i] === els.exportModal) state.pendingExport = null;
         if (modals[i] === els.confirmModal) state.confirmAction = null;
         hideModal(modals[i]);
         return;
