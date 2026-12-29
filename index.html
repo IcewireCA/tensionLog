@@ -478,6 +478,8 @@
   var DB_VERSION = 1;
   var RACQUET_MAX = 20;
   var HISTORY_KEEP = 500;
+  var DEFAULT_ANCHOR_FREQ_HZ = 1000;
+  var DEFAULT_ANCHOR_TENSION_LBF = 24;
   var SAVE_MSG_MS = 5000;
   var NAME_MAX = 40;
 
@@ -1127,9 +1129,50 @@
   }
   function dbAddRacquet(name) {
     return txRun("readwrite", function (tx, res) {
-      var r = tx.objectStore("racquets").add({ name: name, currentJobId: null });
-      r.onsuccess = function () { res.id = r.result; };
-    }).then(function (res) { return res ? res.id : undefined; });
+      var rq = tx.objectStore("racquets");
+      var jobs = tx.objectStore("stringJobs");
+      var ts = Date.now();
+      var r = rq.add({ name: name, currentJobId: null });
+      r.onsuccess = function () {
+        var rid = r.result;
+        res.id = rid;
+        var job = { racquetId: rid, startedAt: ts,
+                    referenceFreqHz: DEFAULT_ANCHOR_FREQ_HZ,
+                    referenceTensionLbf: DEFAULT_ANCHOR_TENSION_LBF,
+                    isDefault: true };
+        var jr = jobs.add(job);
+        jr.onsuccess = function () {
+          job.id = jr.result;
+          res.job = job;
+          var g = rq.get(rid);
+          g.onsuccess = function () {
+            var rec = g.result;
+            if (rec) { rec.currentJobId = job.id; rq.put(rec); }
+          };
+        };
+      };
+    }).then(function (res) { return (res && res.id != null) ? res : null; });
+  }
+  function dbEnsureAnchor(racquet) {
+    return txRun("readwrite", function (tx, res) {
+      var rq = tx.objectStore("racquets");
+      var jobs = tx.objectStore("stringJobs");
+      var ts = Date.now();
+      var job = { racquetId: racquet.id, startedAt: ts,
+                  referenceFreqHz: DEFAULT_ANCHOR_FREQ_HZ,
+                  referenceTensionLbf: DEFAULT_ANCHOR_TENSION_LBF,
+                  isDefault: true };
+      var jr = jobs.add(job);
+      jr.onsuccess = function () {
+        job.id = jr.result;
+        res.job = job;
+        var g = rq.get(racquet.id);
+        g.onsuccess = function () {
+          var rec = g.result;
+          if (rec) { rec.currentJobId = job.id; rq.put(rec); }
+        };
+      };
+    }).then(function (res) { return res ? res.job : null; });
   }
   function dbRenameRacquet(id, name) {
     return txRun("readwrite", function (tx) {
@@ -1192,6 +1235,7 @@
         if (job) {
           job.referenceFreqHz = freqHz;
           job.referenceTensionLbf = t0;
+          delete job.isDefault;
           s.put(job);
         }
       };
@@ -1217,6 +1261,29 @@
       r.onsuccess = function () { res.id = r.result; };
       pruneInTx(tx, rec.racquetId);
     }).then(function (res) { return res ? res.id : undefined; });
+  }
+  // First save of a racquet with the default anchor: overwrite the anchor with
+  // this reading's frequency and the entered tension, and store the measurement.
+  function dbOverrideAnchorAndSave(racquet, job, freqHz, t0) {
+    return txRun("readwrite", function (tx, res) {
+      var jobs = tx.objectStore("stringJobs");
+      var ms = tx.objectStore("measurements");
+      var ts = Date.now();
+      var g = jobs.get(job.id);
+      g.onsuccess = function () {
+        var j = g.result;
+        if (j) {
+          j.referenceFreqHz = freqHz;
+          j.referenceTensionLbf = t0;
+          delete j.isDefault;
+          jobs.put(j);
+          res.job = j;
+        }
+        ms.add({ racquetId: racquet.id, stringJobId: job.id, timestamp: ts,
+                 freqHz: freqHz, tensionLbf: t0 });
+        pruneInTx(tx, racquet.id);
+      };
+    });
   }
   function dbCreateJobAndSave(racquet, freqHz, t0) {
     return txRun("readwrite", function (tx, res) {
@@ -1330,6 +1397,11 @@
   }
   function loadRacquetState() {
     return listRacquets().then(function (rows) {
+      var missing = rows.filter(function (r) { return r.currentJobId == null; });
+      if (!missing.length) return rows;
+      return Promise.all(missing.map(function (r) { return dbEnsureAnchor(r); }))
+        .then(function () { return listRacquets(); });
+    }).then(function (rows) {
       state.racquets = rows.slice().sort(byName);
       var stored = readStr(STORE_ACTIVE, function (v) { return /^\d+$/.test(v); });
       var id = stored != null ? Number(stored) : null;
@@ -1482,13 +1554,14 @@
       els.addRacquetErr.hidden = false;
       return;
     }
-    dbAddRacquet(name).then(function (id) {
-      if (id === undefined) return;
+    dbAddRacquet(name).then(function (added) {
+      if (!added) return;
       hideModal(els.addRacquetModal);
-      state.racquets.push({ id: id, name: name, currentJobId: null });
+      state.racquets.push({ id: added.id, name: name,
+                            currentJobId: added.job ? added.job.id : null });
       state.racquets.sort(byName);
-      setActive(id, true);
-      state.currentJob = null;
+      setActive(added.id, true);
+      state.currentJob = added.job || null;
       refreshRacquetUI();
       if (state.historyOpen) {
         sizeCanvas(els.histChart);
@@ -1527,7 +1600,12 @@
     }
     var t0 = fromDisplayTension(v);
     els.tensionErr.hidden = true;
-    dbCreateJobAndSave(r, ps.freqHz, t0).then(function (res) {
+    var useDefault = !!(state.currentJob && r.currentJobId === state.currentJob.id &&
+                        state.currentJob.isDefault);
+    var p = useDefault
+      ? dbOverrideAnchorAndSave(r, state.currentJob, ps.freqHz, t0)
+      : dbCreateJobAndSave(r, ps.freqHz, t0);
+    p.then(function (res) {
       if (!res || !res.job) return;
       state.currentJob = res.job;
       r.currentJobId = res.job.id;
@@ -1558,7 +1636,8 @@
       return;
     }
     var f = state.lastFreq;
-    if (state.currentJob && r.currentJobId === state.currentJob.id) {
+    if (state.currentJob && r.currentJobId === state.currentJob.id &&
+        !state.currentJob.isDefault) {
       var T = tensionAt(f, state.currentJob);
       var rec = { racquetId: r.id, stringJobId: state.currentJob.id,
                   timestamp: Date.now(), freqHz: f, tensionLbf: T };
@@ -1833,6 +1912,7 @@
     dbReanchorJob(job.id, f, t0).then(function () {
       job.referenceFreqHz = f;
       job.referenceTensionLbf = t0;
+      delete job.isDefault;
       hideModal(els.reanchorModal);
       renderHistory();
     });
