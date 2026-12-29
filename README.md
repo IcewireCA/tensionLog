@@ -34,7 +34,7 @@ On a phone, install it from the browser's own menu (Install app in Chromium brow
 | --- | --- |
 | `index.html` | The whole app — markup, styles and JavaScript in one file, no dependencies. |
 | `manifest.webmanifest` | PWA manifest: name, description, icons, colours, standalone display, relative `start_url`/`scope`. |
-| `sw.js` | Service worker: precaches the app shell (cache `tensionlog-v12`) and serves it cache-first for offline use. |
+| `sw.js` | Service worker: precaches the app shell (cache `tensionlog-v13`) and serves it cache-first for offline use. |
 | `favicon.png` | Browser tab icon (32 px). |
 | `icons/` | App icons: `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`. |
 | `screenshots/` | Reference captures of the app states: `screen-idle.png`, `screen-ringing.png`, `screen-listening.png`, `screen-lastping.png`, `screen-settings.png`, `screen-history.png`. |

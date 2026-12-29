@@ -1982,10 +1982,7 @@
   function openExportDialog(csv, filename, file) {
     state.pendingExport = { csv: csv, filename: filename, file: file };
     els.exportFile.textContent = filename;
-    var canShare = false;
-    if (file && navigator.share && navigator.canShare) {
-      try { canShare = !!navigator.canShare({ files: [file] }); } catch (e) { canShare = false; }
-    }
+    var canShare = typeof navigator.share === "function";
     els.exportShare.disabled = !canShare;
     els.exportNote.hidden = canShare;
     showModal(els.exportModal, canShare ? els.exportShare : els.exportDownload);
@@ -1994,21 +1991,7 @@
     state.pendingExport = null;
     hideModal(els.exportModal);
   }
-  function doExportShare() {
-    var pe = state.pendingExport;
-    if (!pe || !pe.file) return;
-    var file = pe.file, filename = pe.filename;
-    closeExportDialog();
-    try {
-      var p = navigator.share({ files: [file], title: filename });
-      if (p && p.catch) p.catch(function () { /* cancelled or failed: ignore */ });
-    } catch (e) { /* ignore */ }
-  }
-  function doExportDownload() {
-    var pe = state.pendingExport;
-    if (!pe) return;
-    var csv = pe.csv, filename = pe.filename;
-    closeExportDialog();
+  function triggerDownload(filename, csv) {
     var blob = new Blob([csv], { type: "text/csv" });
     var url = URL.createObjectURL(blob);
     var a = document.createElement("a");
@@ -2021,6 +2004,35 @@
       try { document.body.removeChild(a); } catch (e) { /* ignore */ }
       URL.revokeObjectURL(url);
     }, 1000);
+  }
+  function doExportShare() {
+    var pe = state.pendingExport;
+    if (!pe || typeof navigator.share !== "function") return;
+    var file = pe.file, filename = pe.filename, csv = pe.csv;
+    closeExportDialog();
+    function isAbort(e) { return !!(e && (e.name === "AbortError" || e.name === "NotAllowedError" && e.message === "Share canceled")); }
+    // 1) Share the CSV file (even if canShare() did not advertise file support).
+    var step1 = (file && navigator.share)
+      ? Promise.resolve().then(function () { return navigator.share({ files: [file], title: filename }); })
+      : Promise.reject(new Error("no file"));
+    step1.catch(function (err) {
+      if (isAbort(err)) return null;
+      // 2) Fall back to sharing the CSV as text (share APIs without file support).
+      return Promise.resolve().then(function () {
+        return navigator.share({ title: filename, text: csv });
+      }).catch(function (err2) {
+        if (isAbort(err2)) return null;
+        // 3) Last resort: download the file.
+        triggerDownload(filename, csv);
+      });
+    });
+  }
+  function doExportDownload() {
+    var pe = state.pendingExport;
+    if (!pe) return;
+    var csv = pe.csv, filename = pe.filename;
+    closeExportDialog();
+    triggerDownload(filename, csv);
   }
 
   // ---------- dialog actions for history ----------
