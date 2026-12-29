@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- tensionLog PWA — app v0.5 -->
+<!-- tensionLog PWA — app v0.51 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -184,6 +184,7 @@
   .num::-webkit-outer-spin-button, .num::-webkit-inner-spin-button{ -webkit-appearance:none; margin:0 }
   .num:focus{ outline:2px solid rgba(110,168,255,.6); outline-offset:1px }
   .fhint{ margin:-3px 3px 0; font-size:12.5px; line-height:1.4; color:var(--muted); }
+  .ver{ margin:2px 3px 0; font-size:12.5px; line-height:1.4; color:var(--muted); }
   @media (prefers-reduced-motion: reduce){
     *{ transition:none !important }
   }
@@ -247,6 +248,7 @@
         <p class="fhint" id="sustainTimeHint">How long the dominance must hold before the reading updates (0–5000 ms).</p>
       </div>
     </section>
+    <p class="ver">Version <span id="appVersion"></span></p>
   </div>
 </div>
 
@@ -254,6 +256,7 @@
 (function () {
   "use strict";
 
+  var APP_VERSION = "0.51";      // bumped by deploy.sh
   var TICK_MS = 100;
   var FFT_SIZE = 4096;
   var MIN_HZ = 100;
@@ -280,7 +283,8 @@
     howBtn: document.getElementById("howBtn"),
     helpText: document.getElementById("helpText"),
     domInput: document.getElementById("sustainDominance"),
-    timeInput: document.getElementById("sustainTime")
+    timeInput: document.getElementById("sustainTime"),
+    appVersion: document.getElementById("appVersion")
   };
 
   var state = {
@@ -823,6 +827,7 @@
   }
 
   // ---------- boot ----------
+  els.appVersion.textContent = APP_VERSION;
   setupCanvases();
   setSustainDominance(String(readStored(STORE_DOM, SUSTAIN_DOM_DB, SUSTAIN_DOM_MIN, SUSTAIN_DOM_MAX)), false);
   setSustainTime(String(readStored(STORE_TIME, SUSTAIN_TIME_MS, SUSTAIN_TIME_MIN, SUSTAIN_TIME_MAX)), false);
