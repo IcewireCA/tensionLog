@@ -7,13 +7,10 @@ It is a single, dependency-free HTML file plus a manifest, service worker and ic
 ## What it does
 
 - **Live FFT** — a 4096-point FFT of the microphone signal refreshed every 100 ms, plotted from 100 to 1500 Hz (−10 to −110 dBFS).
-- **Sustain-tone readout** — the strongest tone is reported only when it is above −100 dBFS, at least the *sustain dominance* (default **20 dB**) above the next-higher tone, and has held that lead for at least the *sustain time* (default **200 ms**). This rejects knocks, taps and transient noise. The last reading stays visible (dimmed) after the tone fades, until a new reading or **Stop mic**.
-- **Highlight** — while a sustain tone is detected it is marked on the trace with a dot, a dashed guide at its frequency, and a brighter segment of the spectrum line.
-- **Racquets and history** — up to four named racquets (defaults `Racquet #1`…, renamable) chosen from the Racquet selector. **Save** stores the displayed reading for the active racquet (stopped value can be saved too; disabled until the readout changes afterwards). The first saved measurement of a **string job** asks for the string tension (5–100 lb or the `kg` equivalent); later readings show a tension estimate using the square law, T = T0·(f/f0)². The **History** sheet charts the current string job (Hz, lb or kg — the choice is remembered app-wide) and lists up to 100 measurements per racquet with per-row delete, **Re-anchor tension** and **New string job**. History lives in IndexedDB on the device and the app asks the browser for persistent storage.
-- **Settings** (gear icon, top right) — **How to use**, the two detection settings, the **Tension** unit (`lb` / `kg`) and the **Racquets** list (add, rename, delete):
-  - **Sustain dominance** (dB, default 20, range 0–60) — how far the dominant tone must sit above the next-higher tone.
-  - **Sustain time** (ms, default 200, range 0–5000) — how long that lead must hold before the readout updates.
-  Settings and preferences are stored in `localStorage` and applied immediately.
+- **Sustain-tone readout** — the strongest tone is reported only when it is above −100 dBFS, at least the *sustain dominance* above the next-higher tone, and has held that lead for at least the *sustain time*. Both come from the **Background noise filter** option in Settings — **Strong** (15 dB / 200 ms), **Medium** (15 dB / 100 ms, default) or **Weak** (10 dB / 50 ms). This rejects knocks, taps and transient noise. The last reading stays visible (dimmed) after the tone fades, until a new reading or **Stop mic**.
+- **Highlight** — while a sustain tone is detected it is highlighted in yellow: a translucent yellow band across the plot around the tone, with the trace segment redrawn in yellow.
+- **Racquets and history** — up to twenty named racquets (defaults `Racquet #1`…, renamable) chosen from the Racquet selector; the **Racquets** section at the bottom of the main screen lists them with **Rename** / **Delete** and **Add racquet** (the same dialog also opens from `Add racquet…` in the selector and from the History sheet). **Save** stores the displayed reading for the active racquet (a held value can be saved too; disabled until the readout changes afterwards); with no racquets yet, Save is still enabled and opens the Add racquet dialog. The first saved measurement of a **string job** asks for the string tension (5–100 lb or the `kg` equivalent); later readings show a tension estimate using the square law, T = T0·(f/f0)². The **History** sheet charts the current string job (Hz, lb or kg — the choice is remembered app-wide) and lists up to 500 measurements per racquet with per-row delete, **Re-anchor tension** and **New string job**. History lives in IndexedDB on the device and the app asks the browser for persistent storage.
+- **Settings** (gear icon, top right) — **How to use**, the **Tension** unit (`lb` / `kg`), the **Background noise filter** (Strong / Medium / Weak, Medium default) and a muted footer line with the app version and the deploy date (`Version 0.53 · 29 Dec 2026`). Settings and preferences are stored in `localStorage` and applied immediately.
 - **Installable and offline** — web app manifest, icons, and a service worker that precaches the shell and serves it cache-first.
 - **Private** — audio is analysed in the page; nothing is recorded, stored or transmitted, and there are no network requests once the shell is cached.
 
@@ -25,7 +22,7 @@ It is a single, dependency-free HTML file plus a manifest, service worker and ic
    ```
    then open `http://localhost:8081`.
 2. Tap **Start mic** and allow microphone access.
-3. Pick or add a **Racquet**, then strike the strings in the middle of the racquet, in the centre of the strings. The sustain-tone frequency appears below the graph; repeat the strike to see that the frequency is repeatable.
+3. Pick or add a **Racquet** (the Racquets section is at the bottom of the main screen), then strike the strings in the centre of the racquet. The sustain-tone frequency appears below the graph; repeat the strike to see that the frequency is repeatable.
 4. Tap **Save** to record a reading (the first save asks for the string tension). Open **History** to chart the trend.
 5. Tap **Stop mic** when finished.
 
@@ -37,7 +34,7 @@ On a phone, install it from the browser's own menu (Install app in Chromium brow
 | --- | --- |
 | `index.html` | The whole app — markup, styles and JavaScript in one file, no dependencies. |
 | `manifest.webmanifest` | PWA manifest: name, description, icons, colours, standalone display, relative `start_url`/`scope`. |
-| `sw.js` | Service worker: precaches the app shell (cache `tensionlog-v3`) and serves it cache-first for offline use. |
+| `sw.js` | Service worker: precaches the app shell (cache `tensionlog-v5`) and serves it cache-first for offline use. |
 | `favicon.png` | Browser tab icon (32 px). |
 | `icons/` | App icons: `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`. |
 | `screenshots/` | Reference captures of the app states: `screen-idle.png`, `screen-ringing.png`, `screen-listening.png`, `screen-lastping.png`, `screen-settings.png`, `screen-history.png`. |
@@ -53,14 +50,13 @@ Any static HTTPS host works, because every asset path is relative and the app si
 - **GitHub Pages** — if Pages is enabled for this repository (`Settings → Pages → Deploy from branch: main / root`), the app is served at `https://icewireca.github.io/tensionLog/`.
 - **Netlify Drop** — drag the unzipped `tensionlog` folder onto <https://app.netlify.com/drop>.
 
-When the app files change, bump `CACHE` in `sw.js` (`tensionlog-vN`) so installed copies pick up the new version.
+When the app files change, bump `CACHE` in `sw.js` (`tensionlog-vN`) so installed copies pick up the new version. On the Icewire host, `deploy.sh` does this and stamps the deployment date (`DEPLOY_DATE` in `index.html`, shown in Settings after the fixed app version `0.53`); it does not change the version number.
 
 ## Settings storage
 
 | `localStorage` key | Default | Meaning |
 | --- | --- | --- |
-| `tensionlog.sustainDominance` | `20` | Sustain dominance in dB (0–60). |
-| `tensionlog.sustainTime` | `200` | Sustain time in ms (0–5000). |
+| `tensionlog.noiseFilter` | `medium` | Background noise filter: `strong` (15 dB / 200 ms), `medium` (15 dB / 100 ms), `weak` (10 dB / 50 ms). |
 | `tensionlog.tensionUnit` | `lb` | Tension entry/display unit (`lb` or `kg`). |
 | `tensionlog.activeRacquet` | first racquet | Id of the active racquet. |
 | `tensionlog.chartUnit` | the tension unit | History chart unit (`Hz`, `lb` or `kg`), app-wide. |

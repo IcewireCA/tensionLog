@@ -222,6 +222,13 @@
   }
   .opt input{ accent-color:#6ea8ff; width:18px; height:18px; margin:0; }
   .opt:has(input:checked){ border-color:rgba(110,168,255,.65); background:rgba(110,168,255,.12); }
+  .noise-opts{ display:flex; flex-direction:column; gap:9px; }
+  .noise-opt{ flex:0 0 auto; flex-direction:column; align-items:stretch; gap:3px; padding:10px 13px; }
+  .noise-top{ display:flex; align-items:center; gap:9px; }
+  .noise-name{ font-size:14.5px; font-weight:600; }
+  .noise-vals{ color:var(--muted); font-weight:500; }
+  .noise-hint{ display:block; padding-left:27px; font-size:12.5px; line-height:1.4; color:var(--muted); font-weight:400; }
+  .rq-sec{ margin-top:6px; }
 
   .rq-list{ display:flex; flex-direction:column; gap:8px; }
   .rq-row{
@@ -285,7 +292,7 @@
     </div>
     <div class="canvas-wrap">
       <canvas id="fft" aria-label="Real-time frequency spectrum"></canvas>
-      <div class="hint" id="hint"><div>Tap <b>Start mic</b>, then ping a string.</div></div>
+      <div class="hint" id="hint"><div>Tap <b>Start mic</b></div></div>
     </div>
     <div class="readout">
       <div class="freq-row">
@@ -311,6 +318,12 @@
 
   <p class="saved" id="savedMsg" hidden></p>
   <p class="err" id="err" hidden></p>
+
+  <section class="set-sec rq-sec" aria-labelledby="racquetsTitle">
+    <h3 class="label" id="racquetsTitle">Racquets</h3>
+    <div class="rq-list" id="racquetList"></div>
+    <button id="addRacquetBtn" class="btn" type="button">Add racquet</button>
+  </section>
 </main>
 
 <div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
@@ -320,20 +333,7 @@
       <button id="doneBtn" class="btn small" type="button">Done</button>
     </header>
     <button id="howBtn" class="btn howto" type="button" aria-expanded="false" aria-controls="helpText">How to use</button>
-    <div class="help" id="helpText" hidden>After turning on mic, strike the strings in the middle of the racquet in the center of the strings.  Repeat again to see that the freq is repeatable.</div>
-    <section class="set-sec" aria-labelledby="sustainTitle">
-      <h3 class="label" id="sustainTitle">Sustain detection</h3>
-      <div class="field">
-        <label class="fname" for="sustainDominance"><span>Sustain dominance</span><span class="funit">dB</span></label>
-        <input id="sustainDominance" class="num" type="number" inputmode="decimal" step="any" min="0" max="60" autocomplete="off" aria-describedby="sustainDominanceHint">
-        <p class="fhint" id="sustainDominanceHint">How far the dominant tone must be above the next-higher tone (0–60 dB).</p>
-      </div>
-      <div class="field">
-        <label class="fname" for="sustainTime"><span>Sustain time</span><span class="funit">ms</span></label>
-        <input id="sustainTime" class="num" type="number" inputmode="numeric" step="any" min="0" max="5000" autocomplete="off" aria-describedby="sustainTimeHint">
-        <p class="fhint" id="sustainTimeHint">How long the dominance must hold before the reading updates (0–5000 ms).</p>
-      </div>
-    </section>
+    <div class="help" id="helpText" hidden>Strike the strings in the centre of the racquet. On first save, enter the estimated racquet string tension. TensionLog will keep a history of further tension measurements (there is a square root relationship between sustain frequency and string tension).</div>
     <section class="set-sec" aria-labelledby="tensionTitle">
       <h3 class="label" id="tensionTitle">Tension</h3>
       <div class="opts" role="radiogroup" aria-labelledby="tensionTitle">
@@ -342,10 +342,22 @@
       </div>
       <p class="fhint">Unit for entering and showing string tension (1 kg = 2.20462 lb).</p>
     </section>
-    <section class="set-sec" aria-labelledby="racquetsTitle">
-      <h3 class="label" id="racquetsTitle">Racquets</h3>
-      <div class="rq-list" id="racquetList"></div>
-      <button id="addRacquetBtn" class="btn" type="button">Add racquet</button>
+    <section class="set-sec" aria-labelledby="noiseTitle">
+      <h3 class="label" id="noiseTitle">Background noise filter</h3>
+      <div class="noise-opts" role="radiogroup" aria-labelledby="noiseTitle">
+        <label class="opt noise-opt">
+          <span class="noise-top"><input type="radio" name="noiseFilter" value="strong"><span class="noise-name">Strong <span class="noise-vals">— 15 dB · 200 ms</span></span></span>
+          <span class="noise-hint">Heaviest filtering — accepts only clean sustained tones (slowest).</span>
+        </label>
+        <label class="opt noise-opt">
+          <span class="noise-top"><input type="radio" name="noiseFilter" value="medium"><span class="noise-name">Medium <span class="noise-vals">— 15 dB · 100 ms (default)</span></span></span>
+          <span class="noise-hint">Balanced — accepts a steady ping quickly while ignoring background tones.</span>
+        </label>
+        <label class="opt noise-opt">
+          <span class="noise-top"><input type="radio" name="noiseFilter" value="weak"><span class="noise-name">Weak <span class="noise-vals">— 10 dB · 50 ms</span></span></span>
+          <span class="noise-hint">Lightest filtering — accepts weaker pings sooner; more sensitive to background noise.</span>
+        </label>
+      </div>
     </section>
     <p class="ver">Version <span id="appVersion"></span></p>
   </div>
@@ -433,18 +445,23 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = "0.53";      // bumped by deploy.sh
+  var APP_VERSION = "0.53";      // fixed app version
+  var DEPLOY_DATE = "2026-12-29";          // YYYY-MM-DD deployment date, stamped by deploy.sh
   var TICK_MS = 100;
   var FFT_SIZE = 4096;
   var MIN_HZ = 100;
   var MAX_HZ = 1500;
   var PEAK_DB_MIN = -100;
-  var SUSTAIN_DOM_DB = 20;      // default sustainDominance (dB)
-  var SUSTAIN_TIME_MS = 200;    // default sustainTime (ms)
-  var SUSTAIN_DOM_MIN = 0, SUSTAIN_DOM_MAX = 60;
-  var SUSTAIN_TIME_MIN = 0, SUSTAIN_TIME_MAX = 5000;
-  var STORE_DOM = "tensionlog.sustainDominance";
-  var STORE_TIME = "tensionlog.sustainTime";
+  var NOISE_FILTER_DEFAULT = "medium";
+  var NOISE_PRESETS = {
+    strong: { domDb: 15, timeMs: 200 },
+    medium: { domDb: 15, timeMs: 100 },
+    weak:   { domDb: 10, timeMs: 50 }
+  };
+  var STORE_NOISE = "tensionlog.noiseFilter";
+  var HL_COLOR = "#ffd640";
+  var HL_ALPHA = 0.20;
+  var HL_BINS = 3;
   var STORE_UNIT = "tensionlog.tensionUnit";
   var STORE_ACTIVE = "tensionlog.activeRacquet";
   var STORE_CHART = "tensionlog.chartUnit";
@@ -455,8 +472,8 @@
   var LB_PER_KG = 2.20462;
   var DB_NAME = "tensionlog-history";
   var DB_VERSION = 1;
-  var RACQUET_MAX = 4;
-  var HISTORY_KEEP = 100;
+  var RACQUET_MAX = 20;
+  var HISTORY_KEEP = 500;
   var SAVE_MSG_MS = 5000;
   var NAME_MAX = 40;
 
@@ -471,8 +488,7 @@
     doneBtn: document.getElementById("doneBtn"),
     howBtn: document.getElementById("howBtn"),
     helpText: document.getElementById("helpText"),
-    domInput: document.getElementById("sustainDominance"),
-    timeInput: document.getElementById("sustainTime"),
+    noiseRadios: document.querySelectorAll('input[name="noiseFilter"]'),
     appVersion: document.getElementById("appVersion"),
     racquetSelect: document.getElementById("racquetSelect"),
     historyBtn: document.getElementById("historyBtn"),
@@ -528,8 +544,10 @@
     windowMs: 0,
     sampleRate: 0,
     tones: null,
-    sustainDominance: SUSTAIN_DOM_DB,
-    sustainTime: SUSTAIN_TIME_MS,
+    sustainDominance: NOISE_PRESETS[NOISE_FILTER_DEFAULT].domDb,
+    sustainTime: NOISE_PRESETS[NOISE_FILTER_DEFAULT].timeMs,
+    noiseFilter: NOISE_FILTER_DEFAULT,
+    pendingAddForSave: false,
     sustain: { active: false, freq: null, db: null, bin: null, gapStart: null },
     lastFreq: null,
     nextTick: 0,
@@ -926,6 +944,16 @@
       c.fillStyle = grad;
       c.fill();
 
+      // sustain-tone highlight (F-4.3): translucent yellow band across the plot
+      var sus = state.sustain;
+      var susOn = sus.active && sus.bin != null && isFinite(sus.db) && isFinite(sus.freq);
+      if (susOn) {
+        var bx1 = Math.max(L, xAt(sus.freq - HL_BINS * binHz));
+        var bx2 = Math.min(L + pw, xAt(sus.freq + HL_BINS * binHz));
+        c.fillStyle = "rgba(255,214,64," + HL_ALPHA + ")";
+        c.fillRect(bx1, T, Math.max(1, bx2 - bx1), ph);
+      }
+
       c.beginPath();
       for (k = kStart; k <= kEnd; k++) {
         v = state.freqBuf[k];
@@ -940,11 +968,10 @@
       c.lineJoin = "round";
       c.stroke();
 
-      // sustain-tone highlight (F-4.3): trace segment + dashed guide + peak dot
-      var sus = state.sustain;
-      if (sus.active && sus.bin != null && isFinite(sus.db) && isFinite(sus.freq)) {
-        var hkStart = Math.max(kStart, sus.bin - 3);
-        var hkEnd = Math.min(kEnd, sus.bin + 3);
+      // sustain-tone highlight (F-4.3): trace segment redrawn in yellow (no dot, no guide)
+      if (susOn) {
+        var hkStart = Math.max(kStart, sus.bin - HL_BINS);
+        var hkEnd = Math.min(kEnd, sus.bin + HL_BINS);
         var hk;
         c.beginPath();
         for (hk = hkStart; hk <= hkEnd; hk++) {
@@ -955,28 +982,10 @@
           var hpy = T + ((DB_TOP - hv) / (DB_TOP - DB_BOT)) * ph;
           if (hk === hkStart) c.moveTo(hpx, hpy); else c.lineTo(hpx, hpy);
         }
-        c.strokeStyle = "#7bd4ff";
+        c.strokeStyle = HL_COLOR;
         c.lineWidth = 1.5;
         c.lineJoin = "round";
         c.stroke();
-
-        var hx = xAt(sus.freq);
-        var hdb = clamp(sus.db, DB_BOT, DB_TOP);
-        var hy = T + ((DB_TOP - hdb) / (DB_TOP - DB_BOT)) * ph;
-
-        c.beginPath();
-        c.setLineDash([3, 3]);
-        c.strokeStyle = "rgba(123,212,255,.55)";
-        c.lineWidth = 1;
-        c.moveTo(hx, T + ph);
-        c.lineTo(hx, hy);
-        c.stroke();
-        c.setLineDash([]);
-
-        c.beginPath();
-        c.arc(hx, hy, 4, 0, Math.PI * 2);
-        c.fillStyle = "#7bd4ff";
-        c.fill();
       }
     }
   }
@@ -984,6 +993,12 @@
   // ---------- formatting ----------
   var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
                 "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function fmtDeployDate(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
+    if (!m) return "";
+    var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return d.getDate() + " " + MONTHS[d.getMonth()] + " " + d.getFullYear();
+  }
   function pad2(n) { return (n < 10 ? "0" : "") + n; }
   function fmtDate(ts) {
     var d = new Date(ts);
@@ -1297,8 +1312,7 @@
     sel.disabled = false;
   }
   function updateSaveButton() {
-    var can = !!activeRacquet() && state.lastFreq != null &&
-              state.lastFreq !== state.lastSavedFreq;
+    var can = state.lastFreq != null && state.lastFreq !== state.lastSavedFreq;
     els.saveBtn.disabled = !can;
   }
   function refreshRacquetUI() {
@@ -1488,6 +1502,10 @@
         renderHistory();
       }
       updateSaveButton();
+      if (state.pendingAddForSave) {
+        state.pendingAddForSave = false;
+        onSaveClick();
+      }
     });
   }
   function openTensionModal(freqHz) {
@@ -1541,7 +1559,11 @@
   function onSaveClick() {
     if (els.saveBtn.disabled) return;
     var r = activeRacquet();
-    if (!r) return;
+    if (!r) {
+      state.pendingAddForSave = true;
+      openAddRacquetModal();
+      return;
+    }
     var f = state.lastFreq;
     if (state.currentJob && r.currentJobId === state.currentJob.id) {
       var T = tensionAt(f, state.currentJob);
@@ -1932,6 +1954,7 @@
     if (e.key === "Enter") { e.preventDefault(); saveTensionModal(); }
   });
   els.addRacquetCancel.addEventListener("click", function () {
+    state.pendingAddForSave = false;
     hideModal(els.addRacquetModal);
   });
   els.addRacquetOk.addEventListener("click", submitAddRacquet);
@@ -1953,7 +1976,7 @@
     });
   });
 
-  // ---------- sustain detection settings ----------
+  // ---------- background noise filter settings ----------
   function validSetting(v, lo, hi) {
     return typeof v === "number" && isFinite(v) && v >= lo && v <= hi;
   }
@@ -1961,38 +1984,23 @@
     if (typeof raw !== "string" || raw.trim() === "") return NaN;
     return Number(raw);
   }
-  function readStored(key, def, lo, hi) {
-    try {
-      var raw = localStorage.getItem(key);
-      if (raw == null) return def;
-      var v = Number(raw);
-      return validSetting(v, lo, hi) ? v : def;
-    } catch (e) { return def; }
+  function validNoiseFilter(v) {
+    return v === "strong" || v === "medium" || v === "weak";
   }
-  function storeSetting(key, v) {
-    try { localStorage.setItem(key, String(v)); } catch (e) { /* ignore */ }
+  function applyNoiseFilter(v, save) {
+    if (!validNoiseFilter(v)) v = NOISE_FILTER_DEFAULT;
+    state.noiseFilter = v;
+    if (save) storeStr(STORE_NOISE, v);
+    state.sustainDominance = NOISE_PRESETS[v].domDb;
+    state.sustainTime = NOISE_PRESETS[v].timeMs;
+    Array.prototype.forEach.call(els.noiseRadios, function (r) {
+      r.checked = (r.value === v);
+    });
   }
-  function setSustainDominance(raw, save) {
-    var v = parseSetting(raw);
-    if (validSetting(v, SUSTAIN_DOM_MIN, SUSTAIN_DOM_MAX)) {
-      state.sustainDominance = v;
-      if (save) storeSetting(STORE_DOM, v);
-    }
-    els.domInput.value = String(state.sustainDominance);
-  }
-  function setSustainTime(raw, save) {
-    var v = parseSetting(raw);
-    if (validSetting(v, SUSTAIN_TIME_MIN, SUSTAIN_TIME_MAX)) {
-      state.sustainTime = v;
-      if (save) storeSetting(STORE_TIME, v);
-    }
-    els.timeInput.value = String(state.sustainTime);
-  }
-  els.domInput.addEventListener("change", function () {
-    setSustainDominance(this.value, true);
-  });
-  els.timeInput.addEventListener("change", function () {
-    setSustainTime(this.value, true);
+  Array.prototype.forEach.call(els.noiseRadios, function (rad) {
+    rad.addEventListener("change", function () {
+      if (rad.checked) applyNoiseFilter(rad.value, true);
+    });
   });
 
   // ---------- settings panel ----------
@@ -2013,6 +2021,7 @@
     for (var i = modals.length - 1; i >= 0; i--) {
       if (!modals[i].hidden) {
         if (modals[i] === els.tensionModal) state.pendingSave = null;
+        if (modals[i] === els.addRacquetModal) state.pendingAddForSave = false;
         if (modals[i] === els.confirmModal) state.confirmAction = null;
         hideModal(modals[i]);
         return;
@@ -2054,10 +2063,10 @@
   }
 
   // ---------- boot ----------
-  els.appVersion.textContent = APP_VERSION;
+  els.appVersion.textContent = APP_VERSION +
+    (fmtDeployDate(DEPLOY_DATE) ? " · " + fmtDeployDate(DEPLOY_DATE) : "");
   setupCanvases();
-  setSustainDominance(String(readStored(STORE_DOM, SUSTAIN_DOM_DB, SUSTAIN_DOM_MIN, SUSTAIN_DOM_MAX)), false);
-  setSustainTime(String(readStored(STORE_TIME, SUSTAIN_TIME_MS, SUSTAIN_TIME_MIN, SUSTAIN_TIME_MAX)), false);
+  applyNoiseFilter(readStr(STORE_NOISE, validNoiseFilter) || NOISE_FILTER_DEFAULT, false);
   initUnitSettings();
   updateRacquetSelect();
   updateSaveButton();
