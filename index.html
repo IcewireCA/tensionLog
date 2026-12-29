@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- tensionLog PWA — app v0.51 -->
+<!-- tensionLog PWA — app v0.52 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -185,6 +185,80 @@
   .num:focus{ outline:2px solid rgba(110,168,255,.6); outline-offset:1px }
   .fhint{ margin:-3px 3px 0; font-size:12.5px; line-height:1.4; color:var(--muted); }
   .ver{ margin:2px 3px 0; font-size:12.5px; line-height:1.4; color:var(--muted); }
+  .racquet-row{ display:flex; align-items:flex-end; gap:10px; }
+  .racquet-pick{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:5px; }
+  select.sel{
+    width:100%; min-height:46px; padding:10px 12px; border-radius:14px;
+    border:1px solid var(--stroke); background:rgba(255,255,255,.03);
+    color:var(--ink); font:inherit; font-size:15px; font-weight:600;
+    -webkit-tap-highlight-color:transparent;
+  }
+  select.sel:disabled{ opacity:.42 }
+  .history-btn{ flex:0 0 auto; min-height:46px; padding:11px 16px; font-size:14.5px; }
+  .saved{ margin:-6px 3px 0; font-size:12.5px; color:var(--muted); }
+  .saved[hidden]{ display:none }
+
+  .modal{
+    position:fixed; inset:0; z-index:40; display:flex; align-items:center; justify-content:center;
+    padding:18px; background:rgba(3,6,16,.68);
+  }
+  .modal[hidden]{ display:none }
+  .modal-card{
+    width:100%; max-width:420px; display:flex; flex-direction:column; gap:11px;
+    padding:16px; border-radius:18px; border:1px solid var(--stroke);
+    background:linear-gradient(180deg,#101a3a,#0b1430);
+    box-shadow:0 20px 60px rgba(0,0,0,.45);
+  }
+  .modal-card h3{ margin:0; font-size:19px; font-weight:650; letter-spacing:-.01em; }
+  .modal-text{ margin:0; font-size:14px; line-height:1.5; color:#c7d6f5; }
+  .modal-actions{ display:flex; gap:10px; }
+  .modal-actions .btn{ flex:1 1 0; }
+
+  .opts{ display:flex; gap:10px; }
+  .opt{
+    flex:1 1 0; display:flex; align-items:center; gap:9px; padding:11px 13px; min-height:46px;
+    border-radius:14px; border:1px solid var(--stroke); background:rgba(255,255,255,.03);
+    font-size:15px; font-weight:600; cursor:pointer;
+  }
+  .opt input{ accent-color:#6ea8ff; width:18px; height:18px; margin:0; }
+  .opt:has(input:checked){ border-color:rgba(110,168,255,.65); background:rgba(110,168,255,.12); }
+
+  .rq-list{ display:flex; flex-direction:column; gap:8px; }
+  .rq-row{
+    display:flex; align-items:center; gap:8px; padding:8px 8px 8px 13px; border-radius:14px;
+    border:1px solid var(--stroke); background:rgba(255,255,255,.03);
+  }
+  .rq-name{ flex:1 1 auto; min-width:0; font-size:14.5px; font-weight:600; overflow-wrap:anywhere; }
+  .rq-input{ flex:1 1 auto; min-height:38px; padding:7px 10px; font-size:15px; }
+  .btn.tiny{ flex:0 0 auto; min-height:36px; padding:7px 11px; font-size:12.5px; border-radius:11px; }
+
+  .hist-head{ display:flex; flex-direction:column; gap:3px; padding:0 3px; }
+  .hist-racquet{ margin:0; font-size:17px; font-weight:650; }
+  .hist-job{ margin:0; font-size:13px; color:var(--muted); }
+  .hist-ctrl{ display:flex; flex-direction:column; gap:10px; }
+  .seg{ display:flex; border:1px solid var(--stroke); border-radius:12px; overflow:hidden; align-self:flex-start; }
+  .seg-btn{
+    appearance:none; border:0; background:transparent; color:var(--muted); font:inherit;
+    font-size:13px; font-weight:600; padding:8px 17px; min-height:38px; cursor:pointer;
+  }
+  .seg-btn.on{ background:rgba(110,168,255,.2); color:var(--ink); }
+  .hist-btns{ display:flex; gap:10px; flex-wrap:wrap; }
+  .hist-btns .btn{ flex:1 1 auto; min-height:42px; padding:9px 12px; font-size:13.5px; }
+  .chart-wrap{ border-radius:14px; border:1px solid var(--stroke); background:rgba(3,8,24,.52); overflow:hidden; }
+  #histChart{ height:190px; }
+  .hist-list{ display:flex; flex-direction:column; gap:8px; }
+  .hist-div{ font-size:11.5px; letter-spacing:.04em; color:var(--muted); padding:4px 3px 0; }
+  .hist-row{
+    display:flex; align-items:center; gap:10px; padding:8px 8px 8px 13px; border-radius:12px;
+    border:1px solid var(--stroke); background:rgba(255,255,255,.03);
+  }
+  .hist-when{ flex:1 1 auto; min-width:0; font-size:12.5px; color:var(--muted); }
+  .hist-val{ flex:0 0 auto; font-size:13.5px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .del-btn{
+    appearance:none; flex:0 0 auto; width:36px; height:36px; border-radius:10px;
+    border:1px solid var(--stroke); background:rgba(255,255,255,.04); color:var(--muted);
+    font:inherit; font-size:15px; cursor:pointer; -webkit-tap-highlight-color:transparent;
+  }
   @media (prefers-reduced-motion: reduce){
     *{ transition:none !important }
   }
@@ -220,10 +294,22 @@
     </div>
   </section>
 
-  <section class="actions">
-    <button id="micBtn" class="btn primary" type="button">Start mic</button>
+  <section class="racquet-row">
+    <div class="racquet-pick">
+      <label class="label" for="racquetSelect">Racquet</label>
+      <select id="racquetSelect" class="sel" aria-label="Racquet" disabled>
+        <option value="">No racquet</option>
+      </select>
+    </div>
+    <button id="historyBtn" class="btn history-btn" type="button" disabled>History</button>
   </section>
 
+  <section class="actions">
+    <button id="micBtn" class="btn primary" type="button">Start mic</button>
+    <button id="saveBtn" class="btn" type="button" disabled>Save</button>
+  </section>
+
+  <p class="saved" id="savedMsg" hidden></p>
   <p class="err" id="err" hidden></p>
 </main>
 
@@ -248,7 +334,98 @@
         <p class="fhint" id="sustainTimeHint">How long the dominance must hold before the reading updates (0–5000 ms).</p>
       </div>
     </section>
+    <section class="set-sec" aria-labelledby="tensionTitle">
+      <h3 class="label" id="tensionTitle">Tension</h3>
+      <div class="opts" role="radiogroup" aria-labelledby="tensionTitle">
+        <label class="opt"><input type="radio" name="tensionUnit" value="lb" checked>lb</label>
+        <label class="opt"><input type="radio" name="tensionUnit" value="kg">kg</label>
+      </div>
+      <p class="fhint">Unit for entering and showing string tension (1 kg = 2.20462 lb).</p>
+    </section>
+    <section class="set-sec" aria-labelledby="racquetsTitle">
+      <h3 class="label" id="racquetsTitle">Racquets</h3>
+      <div class="rq-list" id="racquetList"></div>
+      <button id="addRacquetBtn" class="btn" type="button">Add racquet</button>
+    </section>
     <p class="ver">Version <span id="appVersion"></span></p>
+  </div>
+</div>
+
+<div class="sheet" id="historySheet" hidden role="dialog" aria-modal="true" aria-labelledby="historyTitle">
+  <div class="sheet-inner">
+    <header class="sheet-head">
+      <h2 id="historyTitle">History</h2>
+      <button id="historyDoneBtn" class="btn small" type="button">Done</button>
+    </header>
+    <div class="hist-head">
+      <p class="hist-racquet" id="histRacquet"></p>
+      <p class="hist-job" id="histJob"></p>
+    </div>
+    <div class="hist-ctrl">
+      <div class="seg" role="group" aria-label="Chart unit">
+        <button type="button" class="seg-btn" data-unit="Hz" aria-pressed="false">Hz</button>
+        <button type="button" class="seg-btn" data-unit="lb" aria-pressed="false">lb</button>
+        <button type="button" class="seg-btn" data-unit="kg" aria-pressed="false">kg</button>
+      </div>
+      <div class="hist-btns">
+        <button id="histAddBtn" class="btn" type="button">Add racquet</button>
+        <button id="reanchorBtn" class="btn" type="button">Re-anchor tension</button>
+      </div>
+    </div>
+    <div class="chart-wrap">
+      <canvas id="histChart" aria-label="History chart"></canvas>
+    </div>
+    <div class="hist-list" id="histList"></div>
+    <button id="newJobBtn" class="btn" type="button">New string job</button>
+  </div>
+</div>
+
+<div class="modal" id="tensionModal" hidden role="dialog" aria-modal="true" aria-labelledby="tensionTitleM">
+  <div class="modal-card">
+    <h3 id="tensionTitleM">Current string tension</h3>
+    <input id="tensionInput" class="num" type="number" inputmode="decimal" step="any" autocomplete="off" aria-describedby="tensionHint">
+    <p class="fhint" id="tensionHint"></p>
+    <p class="err" id="tensionErr" hidden></p>
+    <div class="modal-actions">
+      <button id="tensionCancel" class="btn" type="button">Cancel</button>
+      <button id="tensionSave" class="btn primary" type="button">Save</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="addRacquetModal" hidden role="dialog" aria-modal="true" aria-labelledby="addRacquetTitle">
+  <div class="modal-card">
+    <h3 id="addRacquetTitle">Add racquet</h3>
+    <input id="addRacquetInput" class="num" type="text" maxlength="40" autocomplete="off" aria-label="Racquet name">
+    <p class="err" id="addRacquetErr" hidden></p>
+    <div class="modal-actions">
+      <button id="addRacquetCancel" class="btn" type="button">Cancel</button>
+      <button id="addRacquetOk" class="btn primary" type="button">Add</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="reanchorModal" hidden role="dialog" aria-modal="true" aria-labelledby="reanchorTitle">
+  <div class="modal-card">
+    <h3 id="reanchorTitle">Re-anchor tension</h3>
+    <p class="modal-text" id="reanchorAt"></p>
+    <input id="reanchorInput" class="num" type="number" inputmode="decimal" step="any" autocomplete="off" aria-describedby="reanchorHint">
+    <p class="fhint" id="reanchorHint"></p>
+    <p class="err" id="reanchorErr" hidden></p>
+    <div class="modal-actions">
+      <button id="reanchorCancel" class="btn" type="button">Cancel</button>
+      <button id="reanchorSave" class="btn primary" type="button">Save</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="confirmModal" hidden role="dialog" aria-modal="true">
+  <div class="modal-card">
+    <p class="modal-text" id="confirmText"></p>
+    <div class="modal-actions">
+      <button id="confirmCancel" class="btn" type="button">Cancel</button>
+      <button id="confirmOk" class="btn primary" type="button">OK</button>
+    </div>
   </div>
 </div>
 
@@ -256,7 +433,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = "0.51";      // bumped by deploy.sh
+  var APP_VERSION = "0.52";      // bumped by deploy.sh
   var TICK_MS = 100;
   var FFT_SIZE = 4096;
   var MIN_HZ = 100;
@@ -268,8 +445,20 @@
   var SUSTAIN_TIME_MIN = 0, SUSTAIN_TIME_MAX = 5000;
   var STORE_DOM = "tensionlog.sustainDominance";
   var STORE_TIME = "tensionlog.sustainTime";
+  var STORE_UNIT = "tensionlog.tensionUnit";
+  var STORE_ACTIVE = "tensionlog.activeRacquet";
+  var STORE_CHART = "tensionlog.chartUnit";
   var DB_TOP = -10;
   var DB_BOT = -110;
+  var TENSION_MIN_LBF = 5;
+  var TENSION_MAX_LBF = 100;
+  var LB_PER_KG = 2.20462;
+  var DB_NAME = "tensionlog-history";
+  var DB_VERSION = 1;
+  var RACQUET_MAX = 4;
+  var HISTORY_KEEP = 100;
+  var SAVE_MSG_MS = 5000;
+  var NAME_MAX = 40;
 
   var els = {
     fft: document.getElementById("fft"),
@@ -284,7 +473,46 @@
     helpText: document.getElementById("helpText"),
     domInput: document.getElementById("sustainDominance"),
     timeInput: document.getElementById("sustainTime"),
-    appVersion: document.getElementById("appVersion")
+    appVersion: document.getElementById("appVersion"),
+    racquetSelect: document.getElementById("racquetSelect"),
+    historyBtn: document.getElementById("historyBtn"),
+    saveBtn: document.getElementById("saveBtn"),
+    savedMsg: document.getElementById("savedMsg"),
+    tensionRadio: document.querySelectorAll('input[name="tensionUnit"]'),
+    racquetList: document.getElementById("racquetList"),
+    addRacquetBtn: document.getElementById("addRacquetBtn"),
+    historySheet: document.getElementById("historySheet"),
+    historyDoneBtn: document.getElementById("historyDoneBtn"),
+    histRacquet: document.getElementById("histRacquet"),
+    histJob: document.getElementById("histJob"),
+    histChart: document.getElementById("histChart"),
+    histList: document.getElementById("histList"),
+    histAddBtn: document.getElementById("histAddBtn"),
+    reanchorBtn: document.getElementById("reanchorBtn"),
+    newJobBtn: document.getElementById("newJobBtn"),
+    segBtns: document.querySelectorAll(".seg-btn"),
+    tensionModal: document.getElementById("tensionModal"),
+    tensionInput: document.getElementById("tensionInput"),
+    tensionHint: document.getElementById("tensionHint"),
+    tensionErr: document.getElementById("tensionErr"),
+    tensionCancel: document.getElementById("tensionCancel"),
+    tensionSave: document.getElementById("tensionSave"),
+    addRacquetModal: document.getElementById("addRacquetModal"),
+    addRacquetInput: document.getElementById("addRacquetInput"),
+    addRacquetErr: document.getElementById("addRacquetErr"),
+    addRacquetCancel: document.getElementById("addRacquetCancel"),
+    addRacquetOk: document.getElementById("addRacquetOk"),
+    reanchorModal: document.getElementById("reanchorModal"),
+    reanchorAt: document.getElementById("reanchorAt"),
+    reanchorInput: document.getElementById("reanchorInput"),
+    reanchorHint: document.getElementById("reanchorHint"),
+    reanchorErr: document.getElementById("reanchorErr"),
+    reanchorCancel: document.getElementById("reanchorCancel"),
+    reanchorSave: document.getElementById("reanchorSave"),
+    confirmModal: document.getElementById("confirmModal"),
+    confirmText: document.getElementById("confirmText"),
+    confirmCancel: document.getElementById("confirmCancel"),
+    confirmOk: document.getElementById("confirmOk")
   };
 
   var state = {
@@ -306,7 +534,23 @@
     lastFreq: null,
     nextTick: 0,
     timer: null,
-    wakeLock: null
+    wakeLock: null,
+    db: null,
+    racquets: [],
+    activeRacquetId: null,
+    tensionUnit: "lb",
+    chartUnit: "lb",
+    chartUnitStored: false,
+    currentJob: null,
+    pendingSave: null,
+    lastSavedFreq: null,
+    savedTimer: null,
+    historyOpen: false,
+    histData: null,
+    histRows: null,
+    reanchorFreq: null,
+    confirmAction: null,
+    renamingId: null
   };
 
   // ---------- helpers ----------
@@ -458,6 +702,9 @@
     state.sustain.gapStart = null;
     els.freq.textContent = "–";
     els.freq.className = "big idle";
+    clearSavedMsg();
+    state.lastSavedFreq = null;
+    updateSaveButton();
   }
 
   // ---------- analysis ----------
@@ -518,13 +765,17 @@
       if (state.sustain.gapStart == null) state.sustain.gapStart = t;
       if ((t - state.sustain.gapStart) >= state.sustainTime) {
         // the rule has matured: sustain tone active, readout live (whole Hz)
+        if (!state.sustain.active) state.lastSavedFreq = null;
+        var nf = Math.round(L.freq);
+        if (nf !== state.lastFreq) clearSavedMsg();
         state.sustain.active = true;
         state.sustain.freq = L.freq;
         state.sustain.db = L.db;
         state.sustain.bin = L.bin;
-        state.lastFreq = Math.round(L.freq);
-        els.freq.textContent = String(state.lastFreq);
+        state.lastFreq = nf;
+        els.freq.textContent = String(nf);
         els.freq.className = "big live";
+        updateSaveButton();
         drawFFT();
         return;
       }
@@ -544,6 +795,7 @@
       els.freq.textContent = "–";
       els.freq.className = "big idle";
     }
+    updateSaveButton();
     drawFFT();
   }
 
@@ -587,6 +839,10 @@
   function setupCanvases() {
     sizeCanvas(els.fft);
     drawFFT();
+    if (!els.historySheet.hidden) {
+      sizeCanvas(els.histChart);
+      redrawHistoryChart();
+    }
   }
 
   function drawFFT() {
@@ -725,6 +981,901 @@
     }
   }
 
+  // ---------- formatting ----------
+  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function fmtDate(ts) {
+    var d = new Date(ts);
+    return d.getDate() + " " + MONTHS[d.getMonth()] + " " + d.getFullYear();
+  }
+  function fmtDateTime(ts) {
+    var d = new Date(ts);
+    return fmtDate(ts) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  }
+  function fmtClock(ts) {
+    var d = new Date(ts);
+    return pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  }
+  function fmtClockSec(ts) {
+    var d = new Date(ts);
+    return pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" +
+      pad2(d.getSeconds());
+  }
+  function fmtDayMonth(ts) {
+    var d = new Date(ts);
+    return d.getDate() + " " + MONTHS[d.getMonth()];
+  }
+  function toDisplayTension(lbf) {
+    return state.tensionUnit === "kg" ? lbf / LB_PER_KG : lbf;
+  }
+  function fromDisplayTension(v) {
+    return state.tensionUnit === "kg" ? v * LB_PER_KG : v;
+  }
+  function fmtTension(lbf) {
+    return toDisplayTension(lbf).toFixed(1) + " " + state.tensionUnit;
+  }
+  function tensionAt(f, job) {
+    return job.referenceTensionLbf * Math.pow(f / job.referenceFreqHz, 2);
+  }
+  function unitRange() {
+    if (state.tensionUnit === "kg") {
+      return { min: TENSION_MIN_LBF / LB_PER_KG, max: TENSION_MAX_LBF / LB_PER_KG,
+               unit: "kg" };
+    }
+    return { min: TENSION_MIN_LBF, max: TENSION_MAX_LBF, unit: "lb" };
+  }
+  function rangePair() {
+    var r = unitRange();
+    return r.min.toFixed(1) + "–" + r.max.toFixed(1) + " " + r.unit;
+  }
+  function validUnit(u) { return u === "lb" || u === "kg"; }
+  function validChartUnit(u) { return u === "Hz" || u === "lb" || u === "kg"; }
+  function readStr(key, ok) {
+    try {
+      var v = localStorage.getItem(key);
+      return (v != null && ok(v)) ? v : null;
+    } catch (e) { return null; }
+  }
+  function storeStr(key, v) {
+    try { localStorage.setItem(key, String(v)); } catch (e) { /* ignore */ }
+  }
+  function removeStr(key) {
+    try { localStorage.removeItem(key); } catch (e) { /* ignore */ }
+  }
+
+  // ---------- history store (IndexedDB) ----------
+  var STORES = ["racquets", "stringJobs", "measurements"];
+  var openDbPromise = null;
+
+  function openDb() {
+    if (state.db) return Promise.resolve(state.db);
+    if (openDbPromise) return openDbPromise;
+    openDbPromise = new Promise(function (resolve) {
+      if (!window.indexedDB) { resolve(null); return; }
+      var req;
+      try {
+        req = indexedDB.open(DB_NAME, DB_VERSION);
+      } catch (e) { resolve(null); return; }
+      req.onupgradeneeded = function () {
+        var db = req.result;
+        if (!db.objectStoreNames.contains("racquets")) {
+          db.createObjectStore("racquets", { keyPath: "id", autoIncrement: true });
+        }
+        if (!db.objectStoreNames.contains("stringJobs")) {
+          var sj = db.createObjectStore("stringJobs",
+            { keyPath: "id", autoIncrement: true });
+          sj.createIndex("by_racquet", "racquetId", { unique: false });
+        }
+        if (!db.objectStoreNames.contains("measurements")) {
+          var ms = db.createObjectStore("measurements",
+            { keyPath: "id", autoIncrement: true });
+          ms.createIndex("by_racquet", ["racquetId", "timestamp"], { unique: false });
+          ms.createIndex("by_job", "stringJobId", { unique: false });
+        }
+      };
+      req.onsuccess = function () { state.db = req.result; resolve(state.db); };
+      req.onerror = function () { resolve(null); };
+      req.onblocked = function () { resolve(null); };
+    });
+    return openDbPromise;
+  }
+
+  // Runs work(tx, res) inside one transaction and resolves res after commit
+  // (or null when IndexedDB is unavailable or the transaction fails).
+  function txRun(mode, work) {
+    return openDb().then(function (db) {
+      if (!db) return null;
+      return new Promise(function (resolve) {
+        var tx, res = {};
+        try {
+          tx = db.transaction(STORES, mode);
+          work(tx, res);
+        } catch (e) { resolve(null); return; }
+        tx.oncomplete = function () { resolve(res); };
+        tx.onerror = function () { resolve(null); };
+        tx.onabort = function () { resolve(null); };
+      });
+    });
+  }
+  function rqRange(racquetId) {
+    return IDBKeyRange.bound([racquetId, 0], [racquetId, 9e15]);
+  }
+  function listRacquets() {
+    return txRun("readonly", function (tx, res) {
+      var r = tx.objectStore("racquets").getAll();
+      r.onsuccess = function () { res.rows = r.result || []; };
+    }).then(function (res) { return (res && res.rows) || []; });
+  }
+  function dbAddRacquet(name) {
+    return txRun("readwrite", function (tx, res) {
+      var r = tx.objectStore("racquets").add({ name: name, currentJobId: null });
+      r.onsuccess = function () { res.id = r.result; };
+    }).then(function (res) { return res ? res.id : undefined; });
+  }
+  function dbRenameRacquet(id, name) {
+    return txRun("readwrite", function (tx) {
+      var s = tx.objectStore("racquets");
+      var g = s.get(id);
+      g.onsuccess = function () {
+        var rec = g.result;
+        if (rec) { rec.name = name; s.put(rec); }
+      };
+    });
+  }
+  function dbDeleteRacquet(id) {
+    return txRun("readwrite", function (tx) {
+      tx.objectStore("racquets").delete(id);
+      var c1 = tx.objectStore("stringJobs").index("by_racquet")
+        .openCursor(IDBKeyRange.only(id));
+      c1.onsuccess = function () {
+        var c = c1.result;
+        if (c) { c.delete(); c.continue(); }
+      };
+      var c2 = tx.objectStore("measurements").index("by_racquet")
+        .openCursor(rqRange(id));
+      c2.onsuccess = function () {
+        var c = c2.result;
+        if (c) { c.delete(); c.continue(); }
+      };
+    });
+  }
+  function dbGetJob(id) {
+    return txRun("readonly", function (tx, res) {
+      var r = tx.objectStore("stringJobs").get(id);
+      r.onsuccess = function () { res.job = r.result || null; };
+    }).then(function (res) { return res ? res.job : null; });
+  }
+  function listJobs(racquetId) {
+    return txRun("readonly", function (tx, res) {
+      var r = tx.objectStore("stringJobs").index("by_racquet")
+        .getAll(IDBKeyRange.only(racquetId));
+      r.onsuccess = function () { res.rows = r.result || []; };
+    }).then(function (res) { return (res && res.rows) || []; });
+  }
+  function listMeasurements(racquetId) {
+    return txRun("readonly", function (tx, res) {
+      var r = tx.objectStore("measurements").index("by_racquet")
+        .getAll(rqRange(racquetId));
+      r.onsuccess = function () { res.rows = r.result || []; };
+    }).then(function (res) { return (res && res.rows) || []; });
+  }
+  function dbDeleteMeasurement(id) {
+    return txRun("readwrite", function (tx) {
+      tx.objectStore("measurements").delete(id);
+    });
+  }
+  function dbClearCurrentJob(racquetId) {
+    return txRun("readwrite", function (tx) {
+      var s = tx.objectStore("racquets");
+      var g = s.get(racquetId);
+      g.onsuccess = function () {
+        var rec = g.result;
+        if (rec) { rec.currentJobId = null; s.put(rec); }
+      };
+    });
+  }
+  function dbReanchorJob(jobId, freqHz, t0) {
+    return txRun("readwrite", function (tx) {
+      var s = tx.objectStore("stringJobs");
+      var g = s.get(jobId);
+      g.onsuccess = function () {
+        var job = g.result;
+        if (job) {
+          job.referenceFreqHz = freqHz;
+          job.referenceTensionLbf = t0;
+          s.put(job);
+        }
+      };
+    });
+  }
+  // Deletes the oldest measurements of a racquet beyond HISTORY_KEEP.
+  // Must be created after the add request in the same transaction.
+  function pruneInTx(tx, racquetId) {
+    var ms = tx.objectStore("measurements");
+    var keys = [];
+    var cur = ms.index("by_racquet").openCursor(rqRange(racquetId));
+    cur.onsuccess = function () {
+      var c = cur.result;
+      if (c) { keys.push(c.primaryKey); c.continue(); return; }
+      var excess = keys.length - HISTORY_KEEP;
+      for (var i = 0; i < excess; i++) ms.delete(keys[i]);
+    };
+  }
+  function dbAddMeasurement(rec) {
+    return txRun("readwrite", function (tx, res) {
+      var ms = tx.objectStore("measurements");
+      var r = ms.add(rec);
+      r.onsuccess = function () { res.id = r.result; };
+      pruneInTx(tx, rec.racquetId);
+    }).then(function (res) { return res ? res.id : undefined; });
+  }
+  function dbCreateJobAndSave(racquet, freqHz, t0) {
+    return txRun("readwrite", function (tx, res) {
+      var jobs = tx.objectStore("stringJobs");
+      var rq = tx.objectStore("racquets");
+      var ms = tx.objectStore("measurements");
+      var ts = Date.now();
+      var job = { racquetId: racquet.id, startedAt: ts,
+                  referenceFreqHz: freqHz, referenceTensionLbf: t0 };
+      var jr = jobs.add(job);
+      jr.onsuccess = function () {
+        job.id = jr.result;
+        res.job = job;
+        var g = rq.get(racquet.id);
+        g.onsuccess = function () {
+          var rec = g.result;
+          if (rec) { rec.currentJobId = job.id; rq.put(rec); }
+        };
+        ms.add({ racquetId: racquet.id, stringJobId: job.id, timestamp: ts,
+                 freqHz: freqHz, tensionLbf: t0 });
+        pruneInTx(tx, racquet.id);
+      };
+    });
+  }
+
+  // ---------- racquets ----------
+  function byName(a, b) {
+    return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+  }
+  function activeRacquet() {
+    for (var i = 0; i < state.racquets.length; i++) {
+      if (state.racquets[i].id === state.activeRacquetId) return state.racquets[i];
+    }
+    return null;
+  }
+  function defaultRacquetName() {
+    var used = {};
+    state.racquets.forEach(function (r) { used[r.name.toLowerCase()] = true; });
+    for (var n = 1; n < 1000; n++) {
+      var name = "Racquet #" + n;
+      if (!used[name.toLowerCase()]) return name;
+    }
+    return "Racquet";
+  }
+  function validRacquetName(raw, exceptId) {
+    var name = String(raw == null ? "" : raw).trim();
+    if (name.length < 1 || name.length > NAME_MAX) return null;
+    var key = name.toLowerCase();
+    for (var i = 0; i < state.racquets.length; i++) {
+      var r = state.racquets[i];
+      if (r.id !== exceptId && r.name.toLowerCase() === key) return null;
+    }
+    return name;
+  }
+  function setActive(id, save) {
+    state.activeRacquetId = id;
+    if (save) {
+      if (id == null) removeStr(STORE_ACTIVE);
+      else storeStr(STORE_ACTIVE, id);
+    }
+  }
+  function updateRacquetSelect() {
+    var sel = els.racquetSelect;
+    while (sel.firstChild) sel.removeChild(sel.firstChild);
+    if (!state.racquets.length) {
+      var o0 = document.createElement("option");
+      o0.value = "";
+      o0.textContent = "No racquet";
+      sel.appendChild(o0);
+      sel.disabled = true;
+      return;
+    }
+    state.racquets.forEach(function (r) {
+      var o = document.createElement("option");
+      o.value = String(r.id);
+      o.textContent = r.name;
+      sel.appendChild(o);
+    });
+    if (state.racquets.length < RACQUET_MAX) {
+      var oa = document.createElement("option");
+      oa.value = "__add__";
+      oa.textContent = "Add racquet…";
+      sel.appendChild(oa);
+    }
+    sel.value = state.activeRacquetId != null ? String(state.activeRacquetId) : "";
+    sel.disabled = false;
+  }
+  function updateSaveButton() {
+    var can = !!activeRacquet() && state.lastFreq != null &&
+              state.lastFreq !== state.lastSavedFreq;
+    els.saveBtn.disabled = !can;
+  }
+  function refreshRacquetUI() {
+    updateRacquetSelect();
+    els.historyBtn.disabled = !activeRacquet();
+    els.addRacquetBtn.disabled = state.racquets.length >= RACQUET_MAX;
+    els.histAddBtn.disabled = state.racquets.length >= RACQUET_MAX;
+    renderRacquetList();
+    updateSaveButton();
+  }
+  function loadCurrentJob() {
+    var r = activeRacquet();
+    if (!r || r.currentJobId == null) {
+      state.currentJob = null;
+      updateSaveButton();
+      return Promise.resolve();
+    }
+    return dbGetJob(r.currentJobId).then(function (job) {
+      state.currentJob = job || null;
+      updateSaveButton();
+    });
+  }
+  function loadRacquetState() {
+    return listRacquets().then(function (rows) {
+      state.racquets = rows.slice().sort(byName);
+      var stored = readStr(STORE_ACTIVE, function (v) { return /^\d+$/.test(v); });
+      var id = stored != null ? Number(stored) : null;
+      var found = null;
+      for (var i = 0; i < state.racquets.length; i++) {
+        if (state.racquets[i].id === id) found = state.racquets[i];
+      }
+      if (!found) found = state.racquets[0] || null;
+      state.activeRacquetId = found ? found.id : null;
+      refreshRacquetUI();
+      return loadCurrentJob();
+    });
+  }
+  function deleteRacquet(r) {
+    dbDeleteRacquet(r.id).then(function () {
+      var wasActive = r.id === state.activeRacquetId;
+      return listRacquets().then(function (rows) {
+        state.racquets = rows.slice().sort(byName);
+        if (wasActive || !activeRacquet()) {
+          setActive(state.racquets.length ? state.racquets[0].id : null, true);
+        }
+        refreshRacquetUI();
+        return loadCurrentJob();
+      }).then(function () {
+        if (state.historyOpen) {
+          if (activeRacquet()) renderHistory(); else closeHistory();
+        }
+      });
+    });
+  }
+  function renderRacquetList() {
+    var box = els.racquetList;
+    while (box.firstChild) box.removeChild(box.firstChild);
+    state.racquets.forEach(function (r) {
+      var row = document.createElement("div");
+      row.className = "rq-row";
+      if (state.renamingId === r.id) {
+        var inp = document.createElement("input");
+        inp.className = "num rq-input";
+        inp.type = "text";
+        inp.maxLength = NAME_MAX;
+        inp.value = r.name;
+        inp.setAttribute("aria-label", "Rename racquet");
+        var done = false;
+        function commit() {
+          if (done) return;
+          done = true;
+          var name = validRacquetName(inp.value, r.id);
+          state.renamingId = null;
+          if (name && name !== r.name) {
+            dbRenameRacquet(r.id, name).then(function () {
+              return listRacquets().then(function (rows) {
+                state.racquets = rows.slice().sort(byName);
+                refreshRacquetUI();
+              });
+            });
+          } else {
+            renderRacquetList();
+          }
+        }
+        function cancel() {
+          if (done) return;
+          done = true;
+          state.renamingId = null;
+          renderRacquetList();
+        }
+        inp.addEventListener("keydown", function (e) {
+          if (e.key === "Enter") { e.preventDefault(); commit(); }
+          else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel(); }
+        });
+        inp.addEventListener("blur", commit);
+        row.appendChild(inp);
+        box.appendChild(row);
+        setTimeout(function () {
+          try { inp.focus(); inp.select(); } catch (e) { /* ignore */ }
+        }, 0);
+        return;
+      }
+      var nm = document.createElement("span");
+      nm.className = "rq-name";
+      nm.textContent = r.name;
+      var rb = document.createElement("button");
+      rb.type = "button";
+      rb.className = "btn tiny";
+      rb.textContent = "Rename";
+      rb.addEventListener("click", function () {
+        state.renamingId = r.id;
+        renderRacquetList();
+      });
+      var db = document.createElement("button");
+      db.type = "button";
+      db.className = "btn tiny";
+      db.textContent = "Delete";
+      db.addEventListener("click", function () {
+        askConfirm("Delete " + r.name + " and its history?", "Delete",
+          function () { deleteRacquet(r); });
+      });
+      row.appendChild(nm);
+      row.appendChild(rb);
+      row.appendChild(db);
+      box.appendChild(row);
+    });
+  }
+
+  // ---------- modals ----------
+  var modalFocus = {};
+  function showModal(el, focusEl) {
+    modalFocus[el.id] = document.activeElement;
+    el.hidden = false;
+    try { (focusEl || el).focus(); } catch (e) { /* ignore */ }
+  }
+  function hideModal(el) {
+    el.hidden = true;
+    var back = modalFocus[el.id];
+    modalFocus[el.id] = null;
+    if (back && back.focus) {
+      try { back.focus(); } catch (e) { /* ignore */ }
+    }
+  }
+  function askConfirm(text, okLabel, action) {
+    els.confirmText.textContent = text;
+    els.confirmOk.textContent = okLabel;
+    state.confirmAction = action;
+    showModal(els.confirmModal, els.confirmCancel);
+  }
+  function closeConfirm() {
+    state.confirmAction = null;
+    hideModal(els.confirmModal);
+  }
+  function doConfirmOk() {
+    var act = state.confirmAction;
+    state.confirmAction = null;
+    hideModal(els.confirmModal);
+    if (act) act();
+  }
+  function openAddRacquetModal() {
+    if (state.racquets.length >= RACQUET_MAX) return;
+    els.addRacquetInput.value = defaultRacquetName();
+    els.addRacquetErr.hidden = true;
+    els.addRacquetErr.textContent = "";
+    showModal(els.addRacquetModal, els.addRacquetInput);
+    try { els.addRacquetInput.select(); } catch (e) { /* ignore */ }
+  }
+  function submitAddRacquet() {
+    if (state.racquets.length >= RACQUET_MAX) return;
+    var name = validRacquetName(els.addRacquetInput.value, null);
+    if (!name) {
+      els.addRacquetErr.textContent =
+        "Enter a unique name of 1–" + NAME_MAX + " characters.";
+      els.addRacquetErr.hidden = false;
+      return;
+    }
+    dbAddRacquet(name).then(function (id) {
+      if (id === undefined) return;
+      hideModal(els.addRacquetModal);
+      state.racquets.push({ id: id, name: name, currentJobId: null });
+      state.racquets.sort(byName);
+      setActive(id, true);
+      state.currentJob = null;
+      refreshRacquetUI();
+      if (state.historyOpen) {
+        sizeCanvas(els.histChart);
+        renderHistory();
+      }
+      updateSaveButton();
+    });
+  }
+  function openTensionModal(freqHz) {
+    state.pendingSave = { freqHz: freqHz };
+    els.tensionInput.value = "";
+    els.tensionErr.hidden = true;
+    els.tensionErr.textContent = "";
+    els.tensionHint.textContent =
+      "The tension this racquet was strung at, " + rangePair() + ".";
+    showModal(els.tensionModal, els.tensionInput);
+  }
+  function closeTensionModal() {
+    state.pendingSave = null;
+    hideModal(els.tensionModal);
+  }
+  function saveTensionModal() {
+    var ps = state.pendingSave;
+    var r = activeRacquet();
+    if (!ps || !r) return;
+    var v = parseSetting(els.tensionInput.value);
+    var rng = unitRange();
+    if (!validSetting(v, rng.min, rng.max)) {
+      els.tensionErr.textContent = "Enter a tension from " + rangePair() + ".";
+      els.tensionErr.hidden = false;
+      return;
+    }
+    var t0 = fromDisplayTension(v);
+    els.tensionErr.hidden = true;
+    dbCreateJobAndSave(r, ps.freqHz, t0).then(function (res) {
+      if (!res || !res.job) return;
+      state.currentJob = res.job;
+      r.currentJobId = res.job.id;
+      state.pendingSave = null;
+      hideModal(els.tensionModal);
+      state.lastSavedFreq = ps.freqHz;
+      showSavedMsg(ps.freqHz, t0);
+      updateSaveButton();
+    });
+  }
+  function showSavedMsg(f, tensionLbf) {
+    els.savedMsg.textContent = "Saved " + f + " Hz · " + fmtTension(tensionLbf);
+    els.savedMsg.hidden = false;
+    if (state.savedTimer) clearTimeout(state.savedTimer);
+    state.savedTimer = setTimeout(clearSavedMsg, SAVE_MSG_MS);
+  }
+  function clearSavedMsg() {
+    if (state.savedTimer) { clearTimeout(state.savedTimer); state.savedTimer = null; }
+    els.savedMsg.hidden = true;
+    els.savedMsg.textContent = "";
+  }
+  function onSaveClick() {
+    if (els.saveBtn.disabled) return;
+    var r = activeRacquet();
+    if (!r) return;
+    var f = state.lastFreq;
+    if (state.currentJob && r.currentJobId === state.currentJob.id) {
+      var T = tensionAt(f, state.currentJob);
+      var rec = { racquetId: r.id, stringJobId: state.currentJob.id,
+                  timestamp: Date.now(), freqHz: f, tensionLbf: T };
+      dbAddMeasurement(rec).then(function (id) {
+        if (id === undefined) return;
+        state.lastSavedFreq = f;
+        showSavedMsg(f, T);
+        updateSaveButton();
+      });
+    } else {
+      openTensionModal(f);
+    }
+  }
+
+  // ---------- history sheet ----------
+  function openHistory() {
+    if (!activeRacquet()) return;
+    state.historyOpen = true;
+    els.historySheet.hidden = false;
+    sizeCanvas(els.histChart);
+    renderHistory();
+    try { els.historyDoneBtn.focus(); } catch (e) { /* ignore */ }
+  }
+  function closeHistory() {
+    state.historyOpen = false;
+    els.historySheet.hidden = true;
+    try { els.historyBtn.focus(); } catch (e) { /* ignore */ }
+  }
+  function renderHistory() {
+    var r = activeRacquet();
+    if (!r) return;
+    var racquetId = r.id;
+    Promise.all([listMeasurements(racquetId), listJobs(racquetId)])
+      .then(function (out) {
+        if (!state.historyOpen || state.activeRacquetId !== racquetId) return;
+        var rows = out[0], jobs = out[1];
+        var cur = activeRacquet();
+        var currentId = cur ? cur.currentJobId : null;
+        var job = null;
+        for (var i = 0; i < jobs.length; i++) {
+          if (jobs[i].id === currentId) job = jobs[i];
+        }
+        state.currentJob = job;
+        state.histRows = rows;
+        state.histData = { rows: rows, jobs: jobs, job: job };
+        drawHistory(rows, jobs, job);
+      });
+  }
+  function updateSegButtons() {
+    Array.prototype.forEach.call(els.segBtns, function (b) {
+      var u = b.getAttribute("data-unit");
+      var on = u === state.chartUnit;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+  function drawHistory(rowsAsc, jobs, job) {
+    var r = activeRacquet();
+    if (!r) return;
+    els.histRacquet.textContent = r.name;
+    els.histJob.textContent = job
+      ? "String job started " + fmtDate(job.startedAt) + " · " +
+        job.referenceFreqHz + " Hz = " + fmtTension(job.referenceTensionLbf)
+      : "No string job yet";
+    els.histAddBtn.disabled = state.racquets.length >= RACQUET_MAX;
+    updateSegButtons();
+
+    var jobsById = {};
+    jobs.forEach(function (j) { jobsById[j.id] = j; });
+
+    // latest measurement of the current job (for Re-anchor tension)
+    var latest = null;
+    if (job) {
+      for (var i = rowsAsc.length - 1; i >= 0; i--) {
+        if (rowsAsc[i].stringJobId === job.id) { latest = rowsAsc[i]; break; }
+      }
+    }
+    state.reanchorFreq = latest ? latest.freqHz : null;
+    els.reanchorBtn.disabled = !latest;
+
+    var list = els.histList;
+    while (list.firstChild) list.removeChild(list.firstChild);
+    var desc = rowsAsc.slice().reverse();
+    var prevJob = null;
+    desc.forEach(function (m) {
+      if (prevJob !== null && m.stringJobId !== prevJob) {
+        var jb = jobsById[m.stringJobId];
+        if (jb) {
+          var div = document.createElement("p");
+          div.className = "hist-div";
+          div.textContent = "String job · " + fmtDate(jb.startedAt) + " · " +
+            jb.referenceFreqHz + " Hz = " + fmtTension(jb.referenceTensionLbf);
+          list.appendChild(div);
+        }
+      }
+      prevJob = m.stringJobId;
+      var row = document.createElement("div");
+      row.className = "hist-row";
+      var when = document.createElement("span");
+      when.className = "hist-when";
+      when.textContent = fmtDateTime(m.timestamp);
+      var val = document.createElement("span");
+      val.className = "hist-val";
+      val.textContent = m.freqHz + " Hz · " + fmtTension(m.tensionLbf);
+      var del = document.createElement("button");
+      del.type = "button";
+      del.className = "del-btn";
+      del.setAttribute("aria-label", "Delete measurement");
+      del.textContent = "✕";
+      del.addEventListener("click", function () {
+        dbDeleteMeasurement(m.id).then(function () { renderHistory(); });
+      });
+      row.appendChild(when);
+      row.appendChild(val);
+      row.appendChild(del);
+      list.appendChild(row);
+    });
+    redrawHistoryChart();
+  }
+  function redrawHistoryChart() {
+    var cv = els.histChart;
+    if (!cv || !cv._w) return;
+    var c = cv.getContext("2d");
+    c.setTransform(cv._dpr, 0, 0, cv._dpr, 0, 0);
+    var W = cv._w, H = cv._h;
+    c.clearRect(0, 0, W, H);
+    var data = state.histData;
+    if (!data || !data.job || !data.rows.length) return;
+
+    var job = data.job;
+    var seq = [];
+    data.rows.forEach(function (m) {
+      if (m.stringJobId !== job.id) return;
+      var v = state.chartUnit === "Hz" ? m.freqHz
+        : (state.chartUnit === "kg" ? m.tensionLbf / LB_PER_KG : m.tensionLbf);
+      seq.push({ t: m.timestamp, v: v });
+    });
+    if (!seq.length) return;
+    seq.sort(function (a, b) { return a.t - b.t; });
+
+    var L = 44, R = 10, T = 16, B = 24;
+    var pw = Math.max(10, W - L - R);
+    var ph = Math.max(10, H - T - B);
+    var isHz = state.chartUnit === "Hz";
+    var mono = "10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    c.font = mono;
+
+    var vMin = seq[0].v, vMax = seq[0].v;
+    seq.forEach(function (p) {
+      if (p.v < vMin) vMin = p.v;
+      if (p.v > vMax) vMax = p.v;
+    });
+    if (vMax - vMin < 1e-9) {
+      var pad = Math.max(Math.abs(vMax) * 0.02, isHz ? 5 : 0.5);
+      vMin -= pad; vMax += pad;
+    }
+    var step = niceStep((vMax - vMin) / 4);
+    var yLo = Math.floor(vMin / step) * step;
+    var yHi = Math.ceil(vMax / step) * step;
+    if (yHi === yLo) yHi = yLo + step;
+    var guard = 0;
+    while ((yHi - yLo) / step < 3 && guard++ < 8) {
+      step = niceStep(step / 2);
+      yLo = Math.floor(vMin / step) * step;
+      yHi = Math.ceil(vMax / step) * step;
+      if (yHi === yLo) yHi = yLo + step;
+    }
+    function yAt(v) { return T + ((yHi - v) / (yHi - yLo)) * ph; }
+
+    var t0 = seq[0].t, t1 = seq[seq.length - 1].t;
+    var TSTEPS = [1000, 2000, 5000, 10000, 15000, 30000, 60e3, 2 * 60e3,
+                  5 * 60e3, 10 * 60e3, 15 * 60e3, 30 * 60e3, 3600e3, 2 * 3600e3,
+                  3 * 3600e3, 6 * 3600e3, 12 * 3600e3, 86400e3, 2 * 86400e3,
+                  7 * 86400e3, 14 * 86400e3, 30 * 86400e3];
+    var xLo = null, xHi = null, xStep = TSTEPS[TSTEPS.length - 1];
+    if (t1 - t0 <= 0) {
+      xStep = 3600e3;
+      xLo = t0 - xStep; xHi = t0 + xStep;
+    } else {
+      for (var s = 0; s < TSTEPS.length; s++) {
+        var st = TSTEPS[s];
+        var lo = Math.floor(t0 / st) * st, hi = Math.ceil(t1 / st) * st;
+        var slots = (hi - lo) / st;
+        if (slots >= 2 && slots <= 4) { xStep = st; xLo = lo; xHi = hi; break; }
+      }
+      if (xLo === null) {
+        xLo = Math.floor(t0 / xStep) * xStep;
+        xHi = Math.ceil(t1 / xStep) * xStep;
+      }
+      if (xLo === xHi) { xLo -= xStep; xHi += xStep; }
+    }
+    function xAt(t) { return L + ((t - xLo) / (xHi - xLo)) * pw; }
+    var sameDay = new Date(xLo).toDateString() === new Date(xHi).toDateString();
+
+    // horizontal grid + y labels
+    c.textAlign = "right";
+    c.textBaseline = "middle";
+    var yLabel = state.chartUnit;
+    c.fillStyle = "rgba(158,172,206,.62)";
+    c.fillText(yLabel, L - 6, T - 9);
+    for (var yv = yLo; yv <= yHi + step * 0.01; yv += step) {
+      var gy = yAt(yv);
+      c.strokeStyle = "rgba(255,255,255,.07)";
+      c.lineWidth = 1;
+      c.beginPath(); c.moveTo(L, gy); c.lineTo(L + pw, gy); c.stroke();
+      c.fillStyle = "rgba(158,172,206,.72)";
+      c.textAlign = "right";
+      c.fillText(isHz ? String(Math.round(yv)) : yv.toFixed(1), L - 6, gy);
+    }
+    // vertical grid + x labels
+    c.textAlign = "center";
+    c.textBaseline = "top";
+    for (var xt = xLo; xt <= xHi + 1; xt += xStep) {
+      var gx = xAt(xt);
+      c.strokeStyle = "rgba(255,255,255,.05)";
+      c.beginPath(); c.moveTo(gx, T); c.lineTo(gx, T + ph); c.stroke();
+      c.fillStyle = "rgba(158,172,206,.72)";
+      var lbl = sameDay ? (xStep < 60e3 ? fmtClockSec(xt) : fmtClock(xt))
+                        : fmtDayMonth(xt);
+      if (gx > W - 30) {
+        c.textAlign = "right";
+        c.fillText(lbl, W - 2, T + ph + 6);
+      } else if (gx < 30) {
+        c.textAlign = "left";
+        c.fillText(lbl, 2, T + ph + 6);
+      } else {
+        c.textAlign = "center";
+        c.fillText(lbl, gx, T + ph + 6);
+      }
+    }
+    // line + dots
+    c.strokeStyle = "rgba(123,212,255,.75)";
+    c.lineWidth = 1.5;
+    c.lineJoin = "round";
+    c.beginPath();
+    seq.forEach(function (p, idx) {
+      var px = xAt(p.t), py = yAt(p.v);
+      if (idx === 0) c.moveTo(px, py); else c.lineTo(px, py);
+    });
+    c.stroke();
+    c.fillStyle = "#7bd4ff";
+    seq.forEach(function (p) {
+      c.beginPath();
+      c.arc(xAt(p.t), yAt(p.v), 3.2, 0, Math.PI * 2);
+      c.fill();
+    });
+  }
+
+  // ---------- dialog actions for history ----------
+  function openReanchorModal() {
+    if (els.reanchorBtn.disabled || state.reanchorFreq == null) return;
+    els.reanchorAt.textContent = "At " + state.reanchorFreq + " Hz";
+    els.reanchorInput.value = "";
+    els.reanchorErr.hidden = true;
+    els.reanchorErr.textContent = "";
+    els.reanchorHint.textContent =
+      "The actual tension at that reading, " + rangePair() + ".";
+    showModal(els.reanchorModal, els.reanchorInput);
+  }
+  function saveReanchorModal() {
+    var job = state.currentJob;
+    if (!job || state.reanchorFreq == null) return;
+    var v = parseSetting(els.reanchorInput.value);
+    var rng = unitRange();
+    if (!validSetting(v, rng.min, rng.max)) {
+      els.reanchorErr.textContent = "Enter a tension from " + rangePair() + ".";
+      els.reanchorErr.hidden = false;
+      return;
+    }
+    var t0 = fromDisplayTension(v);
+    els.reanchorErr.hidden = true;
+    dbReanchorJob(job.id, state.reanchorFreq, t0).then(function () {
+      job.referenceFreqHz = state.reanchorFreq;
+      job.referenceTensionLbf = t0;
+      hideModal(els.reanchorModal);
+      renderHistory();
+    });
+  }
+  function askNewJob() {
+    var r = activeRacquet();
+    if (!r) return;
+    askConfirm("Start a new string job for " + r.name +
+      "? The next saved measurement will ask for the current tension.",
+      "Start", function () {
+        dbClearCurrentJob(r.id).then(function () {
+          r.currentJobId = null;
+          state.currentJob = null;
+          if (state.historyOpen) renderHistory();
+          updateSaveButton();
+        });
+      });
+  }
+  function setTensionUnit(u, save) {
+    if (!validUnit(u)) return;
+    state.tensionUnit = u;
+    if (save) storeStr(STORE_UNIT, u);
+    if (!state.chartUnitStored) state.chartUnit = u;
+    Array.prototype.forEach.call(els.tensionRadio, function (r) {
+      r.checked = (r.value === u);
+    });
+    if (state.historyOpen) renderHistory();
+    if (!els.tensionModal.hidden) {
+      els.tensionHint.textContent =
+        "The tension this racquet was strung at, " + rangePair() + ".";
+    }
+    if (!els.reanchorModal.hidden) {
+      els.reanchorHint.textContent =
+        "The actual tension at that reading, " + rangePair() + ".";
+    }
+  }
+  function requestPersist() {
+    try {
+      if (navigator.storage && navigator.storage.persisted) {
+        navigator.storage.persisted().then(function (p) {
+          if (!p && navigator.storage.persist) {
+            navigator.storage.persist().catch(function () { /* ignore */ });
+          }
+        }).catch(function () { /* ignore */ });
+      }
+    } catch (e) { /* ignore */ }
+  }
+  function initUnitSettings() {
+    var tu = readStr(STORE_UNIT, validUnit) || "lb";
+    state.tensionUnit = tu;
+    Array.prototype.forEach.call(els.tensionRadio, function (r) {
+      r.checked = (r.value === tu);
+    });
+    var cu = readStr(STORE_CHART, validChartUnit);
+    state.chartUnitStored = cu != null;
+    state.chartUnit = cu || tu;
+  }
+
   // ---------- events ----------
   els.micBtn.addEventListener("click", function () {
     if (state.stream) { stopMic(); return; }
@@ -736,6 +1887,69 @@
       if (!state.running) els.hint.hidden = false;
     }).then(function () {
       els.micBtn.disabled = false;
+    });
+  });
+
+  els.saveBtn.addEventListener("click", onSaveClick);
+  els.addRacquetBtn.addEventListener("click", openAddRacquetModal);
+  els.racquetSelect.addEventListener("change", function () {
+    var v = els.racquetSelect.value;
+    if (v === "__add__") {
+      els.racquetSelect.value = state.activeRacquetId != null
+        ? String(state.activeRacquetId) : "";
+      openAddRacquetModal();
+      return;
+    }
+    var id = Number(v);
+    var found = false;
+    for (var i = 0; i < state.racquets.length; i++) {
+      if (state.racquets[i].id === id) found = true;
+    }
+    if (!found) return;
+    setActive(id, true);
+    loadCurrentJob();
+    updateSaveButton();
+  });
+  els.historyBtn.addEventListener("click", openHistory);
+  els.historyDoneBtn.addEventListener("click", closeHistory);
+  els.histAddBtn.addEventListener("click", openAddRacquetModal);
+  els.reanchorBtn.addEventListener("click", openReanchorModal);
+  els.newJobBtn.addEventListener("click", askNewJob);
+  Array.prototype.forEach.call(els.segBtns, function (b) {
+    b.addEventListener("click", function () {
+      var u = b.getAttribute("data-unit");
+      if (!validChartUnit(u) || u === state.chartUnit) return;
+      state.chartUnit = u;
+      state.chartUnitStored = true;
+      storeStr(STORE_CHART, u);
+      updateSegButtons();
+      redrawHistoryChart();
+    });
+  });
+  els.tensionCancel.addEventListener("click", closeTensionModal);
+  els.tensionSave.addEventListener("click", saveTensionModal);
+  els.tensionInput.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); saveTensionModal(); }
+  });
+  els.addRacquetCancel.addEventListener("click", function () {
+    hideModal(els.addRacquetModal);
+  });
+  els.addRacquetOk.addEventListener("click", submitAddRacquet);
+  els.addRacquetInput.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); submitAddRacquet(); }
+  });
+  els.reanchorCancel.addEventListener("click", function () {
+    hideModal(els.reanchorModal);
+  });
+  els.reanchorSave.addEventListener("click", saveReanchorModal);
+  els.reanchorInput.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); saveReanchorModal(); }
+  });
+  els.confirmCancel.addEventListener("click", closeConfirm);
+  els.confirmOk.addEventListener("click", doConfirmOk);
+  Array.prototype.forEach.call(els.tensionRadio, function (rad) {
+    rad.addEventListener("change", function () {
+      if (rad.checked) setTensionUnit(rad.value, true);
     });
   });
 
@@ -783,6 +1997,7 @@
 
   // ---------- settings panel ----------
   function openSettings() {
+    renderRacquetList();
     els.sheet.hidden = false;
     try { els.doneBtn.focus(); } catch (e) { /* ignore */ }
   }
@@ -793,7 +2008,18 @@
   els.settingsBtn.addEventListener("click", openSettings);
   els.doneBtn.addEventListener("click", closeSettings);
   document.addEventListener("keydown", function (e) {
-    if ((e.key === "Escape" || e.key === "Esc") && !els.sheet.hidden) closeSettings();
+    if (e.key !== "Escape" && e.key !== "Esc") return;
+    var modals = document.querySelectorAll(".modal");
+    for (var i = modals.length - 1; i >= 0; i--) {
+      if (!modals[i].hidden) {
+        if (modals[i] === els.tensionModal) state.pendingSave = null;
+        if (modals[i] === els.confirmModal) state.confirmAction = null;
+        hideModal(modals[i]);
+        return;
+      }
+    }
+    if (!els.historySheet.hidden) { closeHistory(); return; }
+    if (!els.sheet.hidden) closeSettings();
   });
   els.howBtn.addEventListener("click", function () {
     var show = els.helpText.hidden;
@@ -816,6 +2042,7 @@
       });
     });
     ro.observe(els.fft);
+    ro.observe(els.histChart);
   }
 
   if ("serviceWorker" in navigator) {
@@ -831,6 +2058,11 @@
   setupCanvases();
   setSustainDominance(String(readStored(STORE_DOM, SUSTAIN_DOM_DB, SUSTAIN_DOM_MIN, SUSTAIN_DOM_MAX)), false);
   setSustainTime(String(readStored(STORE_TIME, SUSTAIN_TIME_MS, SUSTAIN_TIME_MIN, SUSTAIN_TIME_MAX)), false);
+  initUnitSettings();
+  updateRacquetSelect();
+  updateSaveButton();
+  loadRacquetState();
+  requestPersist();
 })();
 </script>
 </body>
