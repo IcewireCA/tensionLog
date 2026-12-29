@@ -541,6 +541,7 @@
 
   var state = {
     running: false,
+    lastResumeTry: 0,
     ctx: null,
     analyser: null,
     sink: null,
@@ -609,6 +610,17 @@
   }
 
   // ---------- audio ----------
+  function resumeCtx() {
+    var ctx = state.ctx;
+    if (!ctx || ctx.state === "running") return Promise.resolve(ctx);
+    try {
+      var p = ctx.resume();
+      if (p && typeof p.then === "function") {
+        return p.then(function () { return ctx; }, function () { return ctx; });
+      }
+    } catch (e) { /* ignore */ }
+    return Promise.resolve(ctx);
+  }
   function ensureCtx() {
     if (!state.ctx) {
       var AC = window.AudioContext || window.webkitAudioContext;
@@ -618,12 +630,16 @@
       state.sink.gain.value = 0; // keeps the graph pulling audio without making sound
       state.sink.connect(state.ctx.destination);
       state.sampleRate = state.ctx.sampleRate;
+      // An interrupted/suspended context (e.g. right after the first permission
+      // prompt) is resumed whenever the browser lets it run again.
+      state.ctx.onstatechange = function () {
+        if (state.stream && state.ctx && state.ctx.state !== "running") resumeCtx();
+      };
     }
-    var ctx = state.ctx;
-    if (ctx.state === "suspended") {
-      return ctx.resume().then(function () { return ctx; }, function () { return ctx; });
-    }
-    return Promise.resolve(ctx);
+    // Kick a resume, but never wait on it: some browsers leave the promise
+    // pending when the context cannot start yet, which must not block the mic.
+    resumeCtx();
+    return Promise.resolve(state.ctx);
   }
 
   function ensureAnalyser() {
@@ -684,13 +700,13 @@
         },
         video: false
       }).then(function (stream) {
-        if (ctx.state === "suspended") { ctx.resume().catch(function () {}); }
         stopSource();
         ensureAnalyser();
         var src = ctx.createMediaStreamSource(stream);
         src.connect(state.analyser);
         state.stream = stream;
         state.source = src;
+        resumeCtx();
 
         resetReadout();
         startRunning();
@@ -774,6 +790,13 @@
 
   function tick(tickTime) {
     if (!state.analyser || !state.running) return;
+    if (state.stream && state.ctx && state.ctx.state !== "running") {
+      var nowMs = (typeof performance !== "undefined" ? performance.now() : Date.now());
+      if (nowMs - (state.lastResumeTry || 0) > 400) {
+        state.lastResumeTry = nowMs;
+        resumeCtx();
+      }
+    }
 
     var t = (typeof tickTime === "number") ? tickTime : performance.now();
     state.analyser.getFloatFrequencyData(state.freqBuf);
@@ -2023,15 +2046,23 @@
   }
 
   // ---------- events ----------
+  // If the audio context was interrupted (e.g. by the first permission prompt or
+  // a phone call), the next user interaction resumes an active mic session.
+  ["pointerdown", "touchstart", "click", "keydown"].forEach(function (evName) {
+    document.addEventListener(evName, function () {
+      if (state.stream && state.ctx && state.ctx.state !== "running") resumeCtx();
+    }, true);
+  });
   els.micBtn.addEventListener("click", function () {
     if (state.stream) { stopMic(); return; }
     setErr("");
     els.micBtn.disabled = true;
-    startMic().catch(function (err) {
-      setErr(micErrorText(err));
+    startMic().then(function () {
+      els.micBtn.disabled = false;
+    }, function (err) {
       stopSource();
+      setErr(micErrorText(err));
       if (!state.running) els.hint.hidden = false;
-    }).then(function () {
       els.micBtn.disabled = false;
     });
   });
