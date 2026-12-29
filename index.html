@@ -226,7 +226,6 @@
   .noise-opt{ flex:0 0 auto; flex-direction:column; align-items:stretch; gap:3px; padding:10px 13px; }
   .noise-top{ display:flex; align-items:center; gap:9px; }
   .noise-name{ font-size:14.5px; font-weight:600; }
-  .noise-vals{ color:var(--muted); font-weight:500; }
   .noise-hint{ display:block; padding-left:27px; font-size:12.5px; line-height:1.4; color:var(--muted); font-weight:400; }
   .rq-sec{ margin-top:6px; }
 
@@ -333,29 +332,28 @@
       <button id="doneBtn" class="btn small" type="button">Done</button>
     </header>
     <button id="howBtn" class="btn howto" type="button" aria-expanded="false" aria-controls="helpText">How to use</button>
-    <div class="help" id="helpText" hidden>Strike the strings in the centre of the racquet. On first save, enter the estimated racquet string tension. TensionLog will keep a history of further tension measurements (there is a square root relationship between sustain frequency and string tension).</div>
+    <div class="help" id="helpText" hidden>Strike the strings in the centre of the racquet. On first save, enter the estimated racquet string tension. TensionLog will keep a history of further tension measurements.</div>
     <section class="set-sec" aria-labelledby="tensionTitle">
       <h3 class="label" id="tensionTitle">Tension</h3>
       <div class="opts" role="radiogroup" aria-labelledby="tensionTitle">
         <label class="opt"><input type="radio" name="tensionUnit" value="lb" checked>lb</label>
         <label class="opt"><input type="radio" name="tensionUnit" value="kg">kg</label>
       </div>
-      <p class="fhint">Unit for entering and showing string tension (1 kg = 2.20462 lb).</p>
     </section>
     <section class="set-sec" aria-labelledby="noiseTitle">
       <h3 class="label" id="noiseTitle">Background noise filter</h3>
       <div class="noise-opts" role="radiogroup" aria-labelledby="noiseTitle">
         <label class="opt noise-opt">
-          <span class="noise-top"><input type="radio" name="noiseFilter" value="strong"><span class="noise-name">Strong <span class="noise-vals">— 15 dB · 200 ms</span></span></span>
-          <span class="noise-hint">Heaviest filtering — accepts only clean sustained tones (slowest).</span>
+          <span class="noise-top"><input type="radio" name="noiseFilter" value="strong"><span class="noise-name">Strong</span></span>
+          <span class="noise-hint">Can work in a noisy room but may sometimes not recognize string ping</span>
         </label>
         <label class="opt noise-opt">
-          <span class="noise-top"><input type="radio" name="noiseFilter" value="medium"><span class="noise-name">Medium <span class="noise-vals">— 15 dB · 100 ms (default)</span></span></span>
-          <span class="noise-hint">Balanced — accepts a steady ping quickly while ignoring background tones.</span>
+          <span class="noise-top"><input type="radio" name="noiseFilter" value="medium"><span class="noise-name">Medium</span></span>
+          <span class="noise-hint">Balanced.  Mostly ignores background noise and recognizes more string pings</span>
         </label>
         <label class="opt noise-opt">
-          <span class="noise-top"><input type="radio" name="noiseFilter" value="weak"><span class="noise-name">Weak <span class="noise-vals">— 10 dB · 50 ms</span></span></span>
-          <span class="noise-hint">Lightest filtering — accepts weaker pings sooner; more sensitive to background noise.</span>
+          <span class="noise-top"><input type="radio" name="noiseFilter" value="weak"><span class="noise-name">Weak</span></span>
+          <span class="noise-hint">Should be a quiet room and is more likely to recognize string pings</span>
         </label>
       </div>
     </section>
