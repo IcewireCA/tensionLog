@@ -380,6 +380,7 @@
       <div class="hist-btns">
         <button id="histAddBtn" class="btn" type="button">Add racquet</button>
         <button id="reanchorBtn" class="btn" type="button">Re-anchor tension</button>
+        <button id="exportBtn" class="btn" type="button" disabled>Export CSV</button>
       </div>
     </div>
     <div class="chart-wrap">
@@ -511,6 +512,7 @@
     histList: document.getElementById("histList"),
     histAddBtn: document.getElementById("histAddBtn"),
     reanchorBtn: document.getElementById("reanchorBtn"),
+    exportBtn: document.getElementById("exportBtn"),
     segBtns: document.querySelectorAll(".seg-btn"),
     tensionModal: document.getElementById("tensionModal"),
     tensionInput: document.getElementById("tensionInput"),
@@ -1709,6 +1711,7 @@
     jobs.forEach(function (j) { jobsById[j.id] = j; });
 
     els.reanchorBtn.disabled = !job;
+    els.exportBtn.disabled = !rowsAsc.length;
 
     var list = els.histList;
     while (list.firstChild) list.removeChild(list.firstChild);
@@ -1878,6 +1881,67 @@
     });
   }
 
+  // ---------- CSV export ----------
+  function csvDate(ts) {
+    var d = new Date(ts);
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+  }
+  function csvTime(ts) {
+    var d = new Date(ts);
+    return pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  }
+  function csvSlug(name) {
+    var s = String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    return s || "racquet";
+  }
+  function csvFilename(r) {
+    return "tensionlog-" + csvSlug(r.name) + "-" + csvDate(Date.now()) + ".csv";
+  }
+  function exportCsv() {
+    var r = activeRacquet();
+    if (!r) return;
+    listMeasurements(r.id).then(function (rows) {
+      if (!rows.length) return;
+      rows.sort(function (a, b) {
+        return (a.timestamp - b.timestamp) || ((a.id || 0) - (b.id || 0));
+      });
+      var lines = ["Date,Time,Frequency (Hz),Tension (lb),Tension (kg)"];
+      rows.forEach(function (m) {
+        lines.push([
+          csvDate(m.timestamp),
+          csvTime(m.timestamp),
+          String(m.freqHz),
+          m.tensionLbf.toFixed(1),
+          (m.tensionLbf / LB_PER_KG).toFixed(1)
+        ].join(","));
+      });
+      var csv = "\uFEFF" + lines.join("\r\n") + "\r\n";
+      var filename = csvFilename(r);
+      var file = null;
+      try { file = new File([csv], filename, { type: "text/csv" }); } catch (e) { file = null; }
+      if (file && navigator.share && navigator.canShare &&
+          navigator.canShare({ files: [file] })) {
+        try {
+          var p = navigator.share({ files: [file], title: filename });
+          if (p && p.catch) p.catch(function () { /* cancelled or failed: ignore */ });
+        } catch (e) { /* ignore */ }
+        return;
+      }
+      var blob = new Blob([csv], { type: "text/csv" });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () {
+        try { document.body.removeChild(a); } catch (e) { /* ignore */ }
+        URL.revokeObjectURL(url);
+      }, 1000);
+    });
+  }
+
   // ---------- dialog actions for history ----------
   function openReanchorModal() {
     var job = state.currentJob;
@@ -1996,6 +2060,7 @@
   els.historyDoneBtn.addEventListener("click", closeHistory);
   els.histAddBtn.addEventListener("click", openAddRacquetModal);
   els.reanchorBtn.addEventListener("click", openReanchorModal);
+  els.exportBtn.addEventListener("click", exportCsv);
   Array.prototype.forEach.call(els.segBtns, function (b) {
     b.addEventListener("click", function () {
       var u = b.getAttribute("data-unit");

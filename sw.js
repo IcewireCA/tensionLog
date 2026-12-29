@@ -1,5 +1,5 @@
 /* tensionLog — service worker: precache the shell, serve cache-first. */
-const CACHE = "tensionlog-v8";
+const CACHE = "tensionlog-v9";
 const ASSETS = [
   "./",
   "./index.html",
