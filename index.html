@@ -119,7 +119,7 @@
     padding:12px 16px; border-radius:14px; min-height:46px;
     flex:1 1 auto; cursor:pointer;
     transition:filter .12s ease, transform .1s ease;
-    -webkit-tap-highlight-color:transparent;
+    -webkit-tap-highlight-color:transparent; touch-action:manipulation;
   }
   .btn:hover{ filter:brightness(1.12) }
   .btn:active{ transform:scale(.98) }
@@ -140,6 +140,12 @@
     background:rgba(255,93,93,.12); border:1px solid rgba(255,93,93,.35); color:#ffb9b9;
   }
   .err[hidden]{display:none}
+  .audio-wake{
+    width:100%; margin:0; padding:11px 14px; border-radius:12px; font-size:14px; font-weight:600;
+    background:rgba(255,214,102,.13); border:1px solid rgba(255,214,102,.45); color:#ffe9a8;
+    -webkit-tap-highlight-color:transparent; touch-action:manipulation;
+  }
+  .audio-wake[hidden]{display:none}
 
   .sheet{
     position:fixed; inset:0; z-index:30; overflow:auto;
@@ -325,6 +331,7 @@
 
   <p class="saved" id="savedMsg" hidden></p>
   <p class="err" id="err" hidden></p>
+  <button class="audio-wake" id="audioWake" type="button" hidden>Tap to activate audio</button>
 
   <section class="set-sec rq-sec" aria-labelledby="racquetsTitle">
     <h3 class="label" id="racquetsTitle">Racquets</h3>
@@ -546,6 +553,7 @@
     hint: document.getElementById("hint"),
     micBtn: document.getElementById("micBtn"),
     err: document.getElementById("err"),
+    audioWake: document.getElementById("audioWake"),
     settingsBtn: document.getElementById("settingsBtn"),
     sheet: document.getElementById("sheet"),
     doneBtn: document.getElementById("doneBtn"),
@@ -687,10 +695,21 @@
     } catch (e) { /* ignore */ }
     return Promise.resolve(ctx);
   }
+  function primeAudioSession() {
+    // iOS 17+: put the audio session in play-and-record *before* the first
+    // AudioContext / getUserMedia so the microphone start does not interrupt
+    // (suspend) a freshly started context. Ignored where unsupported.
+    try {
+      if (navigator.audioSession && navigator.audioSession.type !== "play-and-record") {
+        navigator.audioSession.type = "play-and-record";
+      }
+    } catch (e) { /* ignore */ }
+  }
   function ensureCtx() {
     if (!state.ctx) {
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return Promise.reject(new Error("Web Audio is not supported in this browser."));
+      primeAudioSession();
       state.ctx = new AC();
       state.sink = state.ctx.createGain();
       state.sink.gain.value = 0; // keeps the graph pulling audio without making sound
@@ -700,6 +719,7 @@
       // prompt) is resumed whenever the browser lets it run again.
       state.ctx.onstatechange = function () {
         if (state.stream && state.ctx && state.ctx.state !== "running") resumeCtx();
+        updateAudioWake();
       };
     }
     // Kick a resume, but never wait on it: some browsers leave the promise
@@ -752,7 +772,20 @@
     return "Microphone error: " + ((err && err.message) || "could not start the microphone.");
   }
 
+  function updateAudioWake() {
+    if (!els.audioWake) return;
+    var bad = !!(state.stream && state.ctx && state.ctx.state !== "running");
+    if (!bad) {
+      state.wakeSince = 0;
+      if (!els.audioWake.hidden) els.audioWake.hidden = true;
+      return;
+    }
+    var t = (typeof performance !== "undefined" ? performance.now() : Date.now());
+    if (!state.wakeSince) state.wakeSince = t;
+    els.audioWake.hidden = (t - state.wakeSince) < 600;
+  }
   function startMic() {
+    primeAudioSession();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       return Promise.reject(new Error("This browser has no microphone API here. Open the app over https:// or localhost."));
     }
@@ -776,6 +809,7 @@
 
         resetReadout();
         startRunning();
+        updateAudioWake();
         els.micBtn.textContent = "Stop mic";
         els.micBtn.classList.add("rec");
 
@@ -796,6 +830,8 @@
     els.micBtn.textContent = "Start mic";
     els.micBtn.classList.remove("rec");
     els.hint.hidden = false;
+    if (els.audioWake) els.audioWake.hidden = true;
+    state.wakeSince = 0;
     resetReadout();
     drawFFT();
   }
@@ -863,6 +899,7 @@
         resumeCtx();
       }
     }
+    updateAudioWake();
 
     var t = (typeof tickTime === "number") ? tickTime : performance.now();
     state.analyser.getFloatFrequencyData(state.freqBuf);
@@ -2185,9 +2222,29 @@
   // a phone call), the next user interaction resumes an active mic session.
   ["pointerdown", "touchstart", "click", "keydown"].forEach(function (evName) {
     document.addEventListener(evName, function () {
-      if (state.stream && state.ctx && state.ctx.state !== "running") resumeCtx();
+      if (state.stream && state.ctx && state.ctx.state !== "running") {
+        resumeCtx();
+        updateAudioWake();
+      }
     }, true);
   });
+  function primeAudio() {
+    // Runs on pointerdown/touchstart, before click: create/resume the context
+    // while the gesture is freshest so Safari lets it start.
+    if (state.stream) { resumeCtx(); return; }
+    ensureCtx().then(function () { resumeCtx(); }, function () {});
+  }
+  ["pointerdown", "touchstart"].forEach(function (evName) {
+    els.micBtn.addEventListener(evName, primeAudio, true);
+  });
+  if (els.audioWake) {
+    els.audioWake.addEventListener("click", function () {
+      ensureCtx().then(function () { return resumeCtx(); }).then(function () {
+        updateAudioWake();
+        if (state.running) tick();
+      }, function () {});
+    });
+  }
   els.micBtn.addEventListener("click", function () {
     if (state.stream) { stopMic(); return; }
     setErr("");
