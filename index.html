@@ -237,6 +237,7 @@
   .opt input{ accent-color:#6ea8ff; width:18px; height:18px; margin:0; }
   .opt:has(input:checked){ border-color:rgba(110,168,255,.65); background:rgba(110,168,255,.12); }
   .noise-opts{ display:flex; flex-direction:column; gap:9px; }
+  .noise-opts[hidden]{ display:none; }
   .noise-opt{ flex:0 0 auto; flex-direction:column; align-items:stretch; gap:3px; padding:10px 13px; }
   .noise-top{ display:flex; align-items:center; gap:9px; }
   .noise-name{ font-size:14.5px; font-weight:600; }
@@ -356,9 +357,9 @@
         <label class="opt"><input type="radio" name="tensionUnit" value="kg">kg</label>
       </div>
     </section>
-    <section class="set-sec" aria-labelledby="noiseTitle">
-      <h3 class="label" id="noiseTitle">Background noise filter</h3>
-      <div class="noise-opts" role="radiogroup" aria-labelledby="noiseTitle">
+    <section class="set-sec" aria-label="Background noise filter">
+      <button id="noiseBtn" class="btn howto" type="button" aria-expanded="false" aria-controls="noiseOpts">Background noise filter</button>
+      <div class="noise-opts" id="noiseOpts" role="radiogroup" aria-labelledby="noiseBtn" hidden>
         <label class="opt noise-opt">
           <span class="noise-top"><input type="radio" name="noiseFilter" value="strong"><span class="noise-name">Strong</span></span>
           <span class="noise-hint">Can work in a noisy room but may sometimes not recognize string ping</span>
@@ -568,6 +569,8 @@
     whyDoneBtn: document.getElementById("whyDoneBtn"),
     howBtn: document.getElementById("howBtn"),
     helpText: document.getElementById("helpText"),
+    noiseBtn: document.getElementById("noiseBtn"),
+    noiseOpts: document.getElementById("noiseOpts"),
     noiseRadios: document.querySelectorAll('input[name="noiseFilter"]'),
     appVersion: document.getElementById("appVersion"),
     racquetSelect: document.getElementById("racquetSelect"),
@@ -2489,6 +2492,11 @@
     var show = els.helpText.hidden;
     els.helpText.hidden = !show;
     els.howBtn.setAttribute("aria-expanded", show ? "true" : "false");
+  });
+  els.noiseBtn.addEventListener("click", function () {
+    var show = els.noiseOpts.hidden;
+    els.noiseOpts.hidden = !show;
+    els.noiseBtn.setAttribute("aria-expanded", show ? "true" : "false");
   });
   document.addEventListener("visibilitychange", function () {
     if (!document.hidden && state.running) tick();
