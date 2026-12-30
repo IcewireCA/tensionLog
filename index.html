@@ -166,6 +166,14 @@
     background:var(--panel); border:1px solid var(--stroke);
   }
   .help[hidden]{ display:none }
+  .why-body{ display:flex; flex-direction:column; gap:12px; }
+  .why-body h3{ margin:8px 0 0; font-size:16px; font-weight:650; color:var(--ink); }
+  .why-body h3:first-child{ margin-top:0; }
+  .why-body p{ margin:0; }
+  .why-body ul{ margin:0; padding-left:20px; display:flex; flex-direction:column; gap:6px; }
+  .why-body li{ margin:0; }
+  .why-formula{ margin:0; padding:10px 12px; border-radius:10px; text-align:center; font-size:15px; color:#eaf1ff; font-variant-numeric:tabular-nums; background:rgba(255,255,255,.04); border:1px solid var(--stroke); }
+  .why-body a{ color:#8fb8ff; }
   .set-sec{ display:flex; flex-direction:column; gap:11px; margin-top:2px; }
   .set-sec h3{ margin:0; padding:0 3px 1px; }
   .field{ display:flex; flex-direction:column; gap:6px; }
@@ -331,6 +339,7 @@
       <h2 id="sheetTitle">Settings</h2>
       <button id="doneBtn" class="btn small" type="button">Done</button>
     </header>
+    <button id="whyBtn" class="btn howto" type="button">Why TensionLog</button>
     <button id="howBtn" class="btn howto" type="button" aria-expanded="false" aria-controls="helpText">How to use</button>
     <div class="help" id="helpText" hidden>Strike the strings in the centre of the racquet. On first save, enter the estimated racquet string tension. TensionLog will keep a history of further tension measurements.</div>
     <section class="set-sec" aria-labelledby="tensionTitle">
@@ -387,6 +396,40 @@
       <canvas id="histChart" aria-label="History chart"></canvas>
     </div>
     <div class="hist-list" id="histList"></div>
+  </div>
+</div>
+
+<div class="sheet" id="whySheet" hidden role="dialog" aria-modal="true" aria-labelledby="whyTitle">
+  <div class="sheet-inner">
+    <header class="sheet-head">
+      <h2 id="whyTitle">Why TensionLog</h2>
+      <button id="whyDoneBtn" class="btn small" type="button">Done</button>
+    </header>
+    <div class="help why-body">
+      <h3>Why tensionLog was made</h3>
+      <p>Most racquet string tension apps try to tell you the <strong>actual</strong> tension in a string bed by measuring its sustain frequency and adjusting for the string type, racquet model, head size, string pattern and other details. The trouble is that the sustain frequency depends heavily on all of those other parameters too, so the absolute tension those apps report is often quite inaccurate.</p>
+      <p>tensionLog takes a different approach: <strong>it does not try to estimate your absolute tension from a formula.</strong> When a racquet comes off the stringing machine, you already know what tension it was strung at. tensionLog asks you for that number once, when you first save a measurement for the racquet, and uses it as the reference point. From then on the app tracks the <strong>change</strong> in tension as the strings stretch and lose pitch.</p>
+      <p>That change can be measured reliably from the sustain frequency, because the frequency of a vibrating string is proportional to the square root of the string's tension (equivalently, tension is proportional to the square of the frequency):</p>
+      <p class="why-formula">T = T₀ × (f / f₀)²</p>
+      <p>where T₀ is the tension you entered and f₀ is the frequency measured at that stringing, and f is a later reading. The absolute tension figure is only as good as the number you started with, but the change from that reference — what a player actually wants to watch — is consistent and repeatable.</p>
+      <h3>What it does</h3>
+      <ul>
+        <li><strong>Measures the sustain frequency</strong> of the strings with the phone microphone: a live FFT spectrum with the ringing tone highlighted in yellow, tuned for racquet-string frequencies (100–1500 Hz).</li>
+        <li><strong>Tracks multiple racquets</strong> — up to 20, with editable names (defaulting to Racquet #1, Racquet #2, …). Each racquet has its own reference (anchor) frequency and tension, and up to 500 stored measurements.</li>
+        <li><strong>Stores a history</strong> of every saved measurement for each racquet, shown as a trend chart and a list in Hz, lb or kg.</li>
+        <li><strong>Exports history as a CSV file</strong> — one row per measurement with date, time, frequency (Hz), tension (lb) and tension (kg). On the phone you can share the file through the share sheet or download it.</li>
+        <li><strong>Re-anchors in place</strong> — if you know a new reference tension, edit the racquet's anchor (frequency and tension) and the list, chart and CSV recalculate against it.</li>
+        <li><strong>Background noise filter</strong> with three levels (Strong / Medium / Weak) so the tone detection keeps working in a noisy room without falsely latching onto background sound.</li>
+        <li><strong>Works offline</strong> once loaded, and keeps all data on the device.</li>
+      </ul>
+      <h3>Free, and installs to your phone's home screen</h3>
+      <p>tensionLog is free to use — no account, no sign-up, no ads. It is a <strong>progressive web app (PWA)</strong>, so you can install it like a native app and launch it from your home screen:</p>
+      <ul>
+        <li><strong>iPhone / iPad (Safari):</strong> open <a href="https://tensionlog.icewire.ca/" target="_blank" rel="noopener">tensionlog.icewire.ca</a> → tap <strong>Share</strong> → <strong>Add to Home Screen</strong>.</li>
+        <li><strong>Android (Chrome):</strong> open <a href="https://tensionlog.icewire.ca/" target="_blank" rel="noopener">tensionlog.icewire.ca</a> → menu <strong>⋮</strong> → <strong>Install app</strong> / <strong>Add to Home screen</strong>.</li>
+      </ul>
+      <p>Installed, it opens full screen, works offline, and updates itself when a new version is deployed. Everything — racquets, anchors and measurements — is stored only on your device (browser storage); nothing is sent anywhere.</p>
+    </div>
   </div>
 </div>
 
@@ -464,7 +507,7 @@
   "use strict";
 
   var APP_VERSION = "0.53";      // fixed app version
-  var DEPLOY_DATE = "2026-12-29";          // YYYY-MM-DD deployment date, stamped by deploy.sh
+  var DEPLOY_DATE = "2026-12-30";          // YYYY-MM-DD deployment date, stamped by deploy.sh
   var TICK_MS = 100;
   var FFT_SIZE = 4096;
   var MIN_HZ = 100;
@@ -506,6 +549,9 @@
     settingsBtn: document.getElementById("settingsBtn"),
     sheet: document.getElementById("sheet"),
     doneBtn: document.getElementById("doneBtn"),
+    whyBtn: document.getElementById("whyBtn"),
+    whySheet: document.getElementById("whySheet"),
+    whyDoneBtn: document.getElementById("whyDoneBtn"),
     howBtn: document.getElementById("howBtn"),
     helpText: document.getElementById("helpText"),
     noiseRadios: document.querySelectorAll('input[name="noiseFilter"]'),
@@ -2263,8 +2309,18 @@
     els.sheet.hidden = true;
     try { els.settingsBtn.focus(); } catch (e) { /* ignore */ }
   }
+  function openWhy() {
+    els.whySheet.hidden = false;
+    try { els.whyDoneBtn.focus(); } catch (e) { /* ignore */ }
+  }
+  function closeWhy() {
+    els.whySheet.hidden = true;
+    try { els.whyBtn.focus(); } catch (e) { /* ignore */ }
+  }
   els.settingsBtn.addEventListener("click", openSettings);
   els.doneBtn.addEventListener("click", closeSettings);
+  els.whyBtn.addEventListener("click", openWhy);
+  els.whyDoneBtn.addEventListener("click", closeWhy);
   document.addEventListener("keydown", function (e) {
     if (e.key !== "Escape" && e.key !== "Esc") return;
     var modals = document.querySelectorAll(".modal");
@@ -2278,6 +2334,7 @@
         return;
       }
     }
+    if (!els.whySheet.hidden) { closeWhy(); return; }
     if (!els.historySheet.hidden) { closeHistory(); return; }
     if (!els.sheet.hidden) closeSettings();
   });
