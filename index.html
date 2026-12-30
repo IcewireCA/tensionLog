@@ -519,6 +519,12 @@
   var FFT_SIZE = 4096;
   var MIN_HZ = 100;
   var MAX_HZ = 1500;
+  var MIC_AUDIO = {
+    echoCancellation: false,
+    noiseSuppression: false,
+    autoGainControl: false,
+    channelCount: 1
+  };
   var PEAK_DB_MIN = -100;
   var NOISE_FILTER_DEFAULT = "medium";
   var NOISE_PRESETS = {
@@ -615,6 +621,10 @@
   var state = {
     running: false,
     lastResumeTry: 0,
+    deadSince: 0,
+    recoverStage: 0,
+    reopenBusy: false,
+    forceWake: false,
     ctx: null,
     analyser: null,
     sink: null,
@@ -705,6 +715,18 @@
       }
     } catch (e) { /* ignore */ }
   }
+  function waitRunning(ctx, maxMs) {
+    if (!ctx || ctx.state === "running") return Promise.resolve(ctx);
+    var start = (typeof performance !== "undefined" ? performance.now() : Date.now());
+    return new Promise(function (resolve) {
+      (function check() {
+        var now = (typeof performance !== "undefined" ? performance.now() : Date.now());
+        if (!ctx || ctx.state === "running" || now - start >= maxMs) { resolve(ctx); return; }
+        try { resumeCtx(); } catch (e) { /* ignore */ }
+        setTimeout(check, 40);
+      })();
+    });
+  }
   function ensureCtx() {
     if (!state.ctx) {
       var AC = window.AudioContext || window.webkitAudioContext;
@@ -774,6 +796,7 @@
 
   function updateAudioWake() {
     if (!els.audioWake) return;
+    if (state.forceWake && state.stream) { els.audioWake.hidden = false; return; }
     var bad = !!(state.stream && state.ctx && state.ctx.state !== "running");
     if (!bad) {
       state.wakeSince = 0;
@@ -784,32 +807,61 @@
     if (!state.wakeSince) state.wakeSince = t;
     els.audioWake.hidden = (t - state.wakeSince) < 600;
   }
+  function attachStream(ctx, stream) {
+    stopSource();
+    ensureAnalyser();
+    var src = ctx.createMediaStreamSource(stream);
+    src.connect(state.analyser);
+    state.stream = stream;
+    state.source = src;
+    state.deadSince = 0;
+    state.recoverStage = 0;
+    state.forceWake = false;
+    resumeCtx();
+    updateAudioWake();
+  }
+  function softReconnect() {
+    if (!state.stream || !state.ctx || !state.analyser) return;
+    resumeCtx();
+    try {
+      if (state.source) { try { state.source.disconnect(); } catch (e) { /* ignore */ } }
+      var src = state.ctx.createMediaStreamSource(state.stream);
+      src.connect(state.analyser);
+      state.source = src;
+    } catch (e) { /* ignore */ }
+  }
+  function reopenStream() {
+    if (state.reopenBusy || !state.stream || !state.ctx) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    state.reopenBusy = true;
+    navigator.mediaDevices.getUserMedia({ audio: MIC_AUDIO, video: false }).then(function (stream) {
+      state.reopenBusy = false;
+      if (!state.running) {
+        try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* ignore */ }
+        return;
+      }
+      attachStream(state.ctx, stream);
+    }, function (err) {
+      state.reopenBusy = false;
+      setErr(micErrorText(err));
+      stopMic();
+    });
+  }
   function startMic() {
     primeAudioSession();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       return Promise.reject(new Error("This browser has no microphone API here. Open the app over https:// or localhost."));
     }
     return ensureCtx().then(function (ctx) {
-      return navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false,
-          channelCount: 1
-        },
-        video: false
+      // Give the context a brief chance to start from this tap before opening
+      // the microphone (capped so a parked resume can never block the mic).
+      return waitRunning(ctx, 400).then(function () {
+        return navigator.mediaDevices.getUserMedia({ audio: MIC_AUDIO, video: false });
       }).then(function (stream) {
-        stopSource();
-        ensureAnalyser();
-        var src = ctx.createMediaStreamSource(stream);
-        src.connect(state.analyser);
-        state.stream = stream;
-        state.source = src;
-        resumeCtx();
+        attachStream(ctx, stream);
 
         resetReadout();
         startRunning();
-        updateAudioWake();
         els.micBtn.textContent = "Stop mic";
         els.micBtn.classList.add("rec");
 
@@ -832,6 +884,9 @@
     els.hint.hidden = false;
     if (els.audioWake) els.audioWake.hidden = true;
     state.wakeSince = 0;
+    state.deadSince = 0;
+    state.recoverStage = 0;
+    state.forceWake = false;
     resetReadout();
     drawFFT();
   }
@@ -890,6 +945,37 @@
     return { bin: k, freq: (k + delta) * binHz, db: beta };
   }
 
+  function watchdog(nowMs) {
+    if (!state.stream || state.reopenBusy) return;
+    var anyFinite = false;
+    for (var i = 0; i < state.freqBuf.length; i += 2) {
+      if (isFinite(state.freqBuf[i])) { anyFinite = true; break; }
+    }
+    if (anyFinite) {
+      state.deadSince = 0;
+      state.recoverStage = 0;
+      if (state.forceWake) { state.forceWake = false; updateAudioWake(); }
+      return;
+    }
+    // No analyser data at all (a suspended/dead context reports -Infinity):
+    // self-heal the pipeline the same way a stop/start would.
+    if (!state.deadSince) state.deadSince = nowMs;
+    if (nowMs - state.deadSince < 1200) return;
+    if (state.recoverStage === 0) {
+      state.recoverStage = 1;
+      state.deadSince = nowMs;
+      softReconnect();
+    } else if (state.recoverStage === 1) {
+      state.recoverStage = 2;
+      state.deadSince = nowMs;
+      reopenStream();
+    } else if (state.recoverStage === 2) {
+      state.recoverStage = 3;
+      state.deadSince = nowMs;
+      state.forceWake = true;
+      updateAudioWake();
+    }
+  }
   function tick(tickTime) {
     if (!state.analyser || !state.running) return;
     if (state.stream && state.ctx && state.ctx.state !== "running") {
@@ -901,8 +987,9 @@
     }
     updateAudioWake();
 
-    var t = (typeof tickTime === "number") ? tickTime : performance.now();
+    var t = (typeof tickTime === "number" ? tickTime : performance.now());
     state.analyser.getFloatFrequencyData(state.freqBuf);
+    watchdog(t);
     var tones = findTones(state.freqBuf, state.binHz, MIN_HZ, MAX_HZ);
     state.tones = tones;
 
@@ -2240,6 +2327,9 @@
   if (els.audioWake) {
     els.audioWake.addEventListener("click", function () {
       ensureCtx().then(function () { return resumeCtx(); }).then(function () {
+        state.forceWake = false;
+        softReconnect();
+        state.deadSince = 0;
         updateAudioWake();
         if (state.running) tick();
       }, function () {});
