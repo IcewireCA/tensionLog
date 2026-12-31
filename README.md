@@ -39,7 +39,7 @@ tensionLog is free to use — no account, no sign-up, no ads. It is a **progress
 - **iPhone / iPad (Safari):** open <https://tensionlog.icewire.ca/> → tap **Share** → **Add to Home Screen**.
 - **Android (Chrome):** open <https://tensionlog.icewire.ca/> → menu **⋮** → **Install app** / **Add to Home screen**.
 
-Installed, it opens full screen, works offline, and updates itself when a new version is deployed. Everything — racquets, anchors and measurements — is stored only on your device (browser storage); nothing is sent anywhere.
+Installed, it opens full screen, works offline, and asks before updating: when a new version has been deployed, the next time you open the app a bar at the top offers **Yes** / **No** — **Yes** updates and reloads, **No** keeps the current version until you next open the app. Everything — racquets, anchors and measurements — is stored only on your device (browser storage); nothing is sent anywhere.
 
 ## How to use it
 
@@ -58,7 +58,7 @@ This repository holds the entire app — it is a static site with no build step,
 | Path | Description |
 | --- | --- |
 | `index.html` | The whole application in one file: markup, styles, the microphone capture, FFT and sustain-tone detection, tension maths, racquet/history storage (IndexedDB + localStorage), chart, CSV export and dialogs. |
-| `sw.js` | Service worker: precaches the app shell so it loads and runs offline, and cleans up old caches on update. |
+| `sw.js` | Service worker: precaches the app shell so it loads and runs offline, and serves only the approved shell generation until the user accepts an update (`tensionlog-shell` → `approvedCache`). |
 | `manifest.webmanifest` | PWA manifest: app name, icons, theme colours, standalone display. |
 | `icons/` | App icons: 192 px, 512 px, a maskable 512 px icon, and the Apple touch icon. |
 | `favicon.png` | Browser tab icon. |
@@ -83,7 +83,7 @@ It is long because it includes the UI figures inline; the requirements sections 
 
 - **Live:** <https://tensionlog.icewire.ca/>
 
-Deploying is a static file copy to nginx (see `SPEC.md` §6): the app version is fixed at `0.53`, `DEPLOY_DATE` in `index.html` is stamped with the deployment date and shown in Settings, and the service-worker cache name in `sw.js` is bumped so installed copies update to the new build.
+Deploying is a static file copy to nginx (see `SPEC.md` §6): the app version is a manual release gate (`APP_VERSION` in `index.html` and `BUILD_VERSION` in `sw.js`, kept equal and checked by `deploy.sh`; bump both by hand when an update should reach users), `DEPLOY_DATE` in `index.html` is stamped with the deployment date and shown in Settings, and the service-worker cache name in `sw.js` is bumped so installed copies stage the new shell and offer it with the **Yes** / **No** bar at the top of the main screen on the next launch — only if the version number increased; a deploy with the same version never updates installed copies.
 
 ## Licence
 

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- tensionLog PWA — app v0.53 -->
+<!-- tensionLog PWA — app v0.55 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -147,6 +147,18 @@
   }
   .audio-wake[hidden]{display:none}
 
+  .update-nag{
+    display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
+    padding:10px 12px; border-radius:14px;
+    background:rgba(123,212,255,.10); border:1px solid rgba(123,212,255,.38);
+    font-size:14px; font-weight:600; line-height:1.35;
+  }
+  .update-nag[hidden]{ display:none }
+  .update-nag-text{ flex:1 1 150px; }
+  .update-nag-actions{ display:flex; gap:8px; flex:0 0 auto; }
+  .update-nag .btn{ flex:0 0 auto; min-height:38px; padding:8px 18px; font-size:14px; }
+  .update-nag .btn.yes{ background:linear-gradient(180deg, #4b8dff, #2f6de0); border-color:rgba(110,168,255,.65); }
+
   .sheet{
     position:fixed; inset:0; z-index:30; overflow:auto;
     background:
@@ -287,6 +299,13 @@
 </head>
 <body>
 <main class="app">
+  <div class="update-nag" id="updateNag" role="region" aria-label="Update available" hidden>
+    <span class="update-nag-text" id="updateNagText">Update available — update now?</span>
+    <span class="update-nag-actions">
+      <button class="btn yes" id="updateYes" type="button">Yes</button>
+      <button class="btn" id="updateNo" type="button">No</button>
+    </span>
+  </div>
   <header class="top">
     <div>
       <p class="eyebrow">Racquet string analyser</p>
@@ -350,6 +369,7 @@
     <button id="whyBtn" class="btn howto" type="button">Why TensionLog</button>
     <button id="howBtn" class="btn howto" type="button" aria-expanded="false" aria-controls="helpText">How to use</button>
     <div class="help" id="helpText" hidden>Strike the strings in the centre of the racquet. On first save, enter the estimated racquet string tension. TensionLog will keep a history of further tension measurements.</div>
+    <button id="pwaBtn" class="btn howto" type="button">Install as PWA</button>
     <section class="set-sec" aria-labelledby="tensionTitle">
       <h3 class="label" id="tensionTitle">Tension</h3>
       <div class="opts" role="radiogroup" aria-labelledby="tensionTitle">
@@ -430,13 +450,23 @@
         <li><strong>Background noise filter</strong> with three levels (Strong / Medium / Weak) so the tone detection keeps working in a noisy room without falsely latching onto background sound.</li>
         <li><strong>Works offline</strong> once loaded, and keeps all data on the device.</li>
       </ul>
-      <h3>Free, and installs to your phone's home screen</h3>
+    </div>
+  </div>
+</div>
+
+<div class="sheet" id="pwaSheet" hidden role="dialog" aria-modal="true" aria-labelledby="pwaTitle">
+  <div class="sheet-inner">
+    <header class="sheet-head">
+      <h2 id="pwaTitle">Install as PWA</h2>
+      <button id="pwaDoneBtn" class="btn small" type="button">Done</button>
+    </header>
+    <div class="help why-body">
       <p>tensionLog is free to use — no account, no sign-up, no ads. It is a <strong>progressive web app (PWA)</strong>, so you can install it like a native app and launch it from your home screen:</p>
       <ul>
         <li><strong>iPhone / iPad (Safari):</strong> open <a href="https://tensionlog.icewire.ca/" target="_blank" rel="noopener">tensionlog.icewire.ca</a> → tap <strong>Share</strong> → <strong>Add to Home Screen</strong>.</li>
         <li><strong>Android (Chrome):</strong> open <a href="https://tensionlog.icewire.ca/" target="_blank" rel="noopener">tensionlog.icewire.ca</a> → menu <strong>⋮</strong> → <strong>Install app</strong> / <strong>Add to Home screen</strong>.</li>
       </ul>
-      <p>Installed, it opens full screen, works offline, and updates itself when a new version is deployed. Everything — racquets, anchors and measurements — is stored only on your device (browser storage); nothing is sent anywhere.</p>
+      <p>Installed, it opens full screen, works offline, and asks before updating: when a new version has been deployed, the next time you open the app a bar at the top offers <strong>Yes</strong> / <strong>No</strong> — <strong>Yes</strong> updates and reloads, <strong>No</strong> keeps the current version until you next open the app. Everything — racquets, anchors and measurements — is stored only on your device (browser storage); nothing is sent anywhere.</p>
     </div>
   </div>
 </div>
@@ -514,8 +544,8 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = "0.53";      // fixed app version
-  var DEPLOY_DATE = "2026-12-30";          // YYYY-MM-DD deployment date, stamped by deploy.sh
+  var APP_VERSION = "0.55";      // manual release gate — must equal BUILD_VERSION in sw.js
+  var DEPLOY_DATE = "2026-12-31";          // YYYY-MM-DD deployment date, stamped by deploy.sh
   var TICK_MS = 100;
   var FFT_SIZE = 4096;
   var MIN_HZ = 100;
@@ -553,6 +583,7 @@
   var DEFAULT_ANCHOR_TENSION_LBF = 24;
   var SAVE_MSG_MS = 5000;
   var NAME_MAX = 40;
+  var UPDATE_TIMEOUT_MS = 5000;   // APPROVE / GET_STATUS reply timeout (F-5.8, F-5.9)
 
   var els = {
     fft: document.getElementById("fft"),
@@ -567,6 +598,9 @@
     whyBtn: document.getElementById("whyBtn"),
     whySheet: document.getElementById("whySheet"),
     whyDoneBtn: document.getElementById("whyDoneBtn"),
+    pwaBtn: document.getElementById("pwaBtn"),
+    pwaSheet: document.getElementById("pwaSheet"),
+    pwaDoneBtn: document.getElementById("pwaDoneBtn"),
     howBtn: document.getElementById("howBtn"),
     helpText: document.getElementById("helpText"),
     noiseBtn: document.getElementById("noiseBtn"),
@@ -618,7 +652,11 @@
     confirmModal: document.getElementById("confirmModal"),
     confirmText: document.getElementById("confirmText"),
     confirmCancel: document.getElementById("confirmCancel"),
-    confirmOk: document.getElementById("confirmOk")
+    confirmOk: document.getElementById("confirmOk"),
+    updateNag: document.getElementById("updateNag"),
+    updateNagText: document.getElementById("updateNagText"),
+    updateYes: document.getElementById("updateYes"),
+    updateNo: document.getElementById("updateNo")
   };
 
   var state = {
@@ -663,7 +701,11 @@
     histData: null,
     histRows: null,
     confirmAction: null,
-    renamingId: null
+    renamingId: null,
+    updateStatus: null,
+    updateNagHidden: false,
+    updateApproving: false,
+    updateFailed: false
   };
 
   // ---------- helpers ----------
@@ -2467,10 +2509,20 @@
     els.whySheet.hidden = true;
     try { els.whyBtn.focus(); } catch (e) { /* ignore */ }
   }
+  function openPwa() {
+    els.pwaSheet.hidden = false;
+    try { els.pwaDoneBtn.focus(); } catch (e) { /* ignore */ }
+  }
+  function closePwa() {
+    els.pwaSheet.hidden = true;
+    try { els.pwaBtn.focus(); } catch (e) { /* ignore */ }
+  }
   els.settingsBtn.addEventListener("click", openSettings);
   els.doneBtn.addEventListener("click", closeSettings);
   els.whyBtn.addEventListener("click", openWhy);
   els.whyDoneBtn.addEventListener("click", closeWhy);
+  els.pwaBtn.addEventListener("click", openPwa);
+  els.pwaDoneBtn.addEventListener("click", closePwa);
   document.addEventListener("keydown", function (e) {
     if (e.key !== "Escape" && e.key !== "Esc") return;
     var modals = document.querySelectorAll(".modal");
@@ -2484,6 +2536,7 @@
         return;
       }
     }
+    if (!els.pwaSheet.hidden) { closePwa(); return; }
     if (!els.whySheet.hidden) { closeWhy(); return; }
     if (!els.historySheet.hidden) { closeHistory(); return; }
     if (!els.sheet.hidden) closeSettings();
@@ -2517,9 +2570,107 @@
     ro.observe(els.histChart);
   }
 
+  // ---------- service worker and pinned-shell updates (F-5.8, F-5.9) ----------
+  var swReg = null;
+  var swMsgSeq = 0;
+
+  function askWorker(worker, type, timeoutMs) {
+    return new Promise(function (resolve) {
+      if (!worker) { resolve(null); return; }
+      var id = "sw-" + (++swMsgSeq);
+      var done = false;
+      var timer = setTimeout(function () { finish(null); }, timeoutMs || 3000);
+      function onMsg(ev) {
+        var d = ev.data;
+        if (!d || d.id !== id) return;
+        finish(d);
+      }
+      function finish(v) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        navigator.serviceWorker.removeEventListener("message", onMsg);
+        resolve(v);
+      }
+      navigator.serviceWorker.addEventListener("message", onMsg);
+      try { worker.postMessage({ id: id, type: type }); }
+      catch (err) { finish(null); }
+    });
+  }
+
+  function renderUpdateNag() {
+    var show = !state.updateNagHidden && !!(state.updateStatus && state.updateStatus.pending);
+    if (!show) { els.updateNag.hidden = true; return; }
+    els.updateNagText.textContent = state.updateFailed
+      ? "Update failed — try again."
+      : "Update available — update now?";
+    els.updateYes.disabled = state.updateApproving;
+    els.updateNo.disabled = state.updateApproving;
+    els.updateNag.hidden = false;
+  }
+
+  function refreshUpdateStatus() {
+    var reg = swReg;
+    if (!reg) return;
+    var target = reg.waiting || reg.active;
+    if (!target) return;
+    askWorker(target, "GET_STATUS", 3000).then(function (r) {
+      if (r && r.type === "STATUS") {
+        state.updateStatus = {
+          own: r.own,
+          ownVersion: r.ownVersion,
+          approved: r.approved,
+          approvedVersion: r.approvedVersion,
+          pending: !!r.pending
+        };
+        renderUpdateNag();
+      }
+    });
+  }
+
+  function approveUpdate() {
+    if (state.updateApproving) return;
+    var reg = swReg;
+    var target = reg && (reg.waiting || reg.active);
+    if (!target) { state.updateFailed = true; renderUpdateNag(); return; }
+    if (state.running) stopMic();
+    state.updateApproving = true;
+    state.updateFailed = false;
+    renderUpdateNag();
+    askWorker(target, "APPROVE", UPDATE_TIMEOUT_MS).then(function (r) {
+      state.updateApproving = false;
+      if (r && r.type === "APPROVED" && r.ok) {
+        window.location.reload();
+        return;
+      }
+      state.updateFailed = true;
+      renderUpdateNag();
+    });
+  }
+
+  function declineUpdate() {
+    if (state.updateApproving) return;
+    state.updateNagHidden = true;
+    renderUpdateNag();
+  }
+
+  els.updateYes.addEventListener("click", approveUpdate);
+  els.updateNo.addEventListener("click", declineUpdate);
+
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", function () {
-      navigator.serviceWorker.register("sw.js").catch(function (err) {
+      navigator.serviceWorker.register("sw.js").then(function (reg) {
+        swReg = reg;
+        reg.addEventListener("updatefound", function () {
+          var w = reg.installing;
+          if (!w) return;
+          w.addEventListener("statechange", function () {
+            if (w.state === "installed") refreshUpdateStatus();
+          });
+        });
+        refreshUpdateStatus();
+        return reg.update().then(refreshUpdateStatus).catch(function () {});
+      }).catch(function (err) {
         console.warn("SW registration failed:", err);
       });
     });
