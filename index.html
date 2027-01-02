@@ -71,10 +71,6 @@
     backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
     box-shadow:0 18px 50px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.06);
   }
-  .panel-head{
-    display:flex; align-items:baseline; gap:10px;
-    padding:1px 3px 9px;
-  }
   .label{
     font-size:11px; letter-spacing:.15em; text-transform:uppercase;
     color:var(--muted); font-weight:650;
@@ -181,6 +177,7 @@
   .why-formula{ margin:0; padding:10px 12px; border-radius:10px; text-align:center; font-size:15px; color:#eaf1ff; font-variant-numeric:tabular-nums; background:rgba(255,255,255,.04); border:1px solid var(--stroke); }
   .why-body a{ color:#8fb8ff; }
   .set-sec{ display:flex; flex-direction:column; gap:11px; margin-top:2px; }
+  .set-sec[hidden]{ display:none }
   .set-sec h3{ margin:0; padding:0 3px 1px; }
   .field{ display:flex; flex-direction:column; gap:6px; }
   .fname{
@@ -301,9 +298,6 @@
   </header>
 
   <section class="panel">
-    <div class="panel-head">
-      <span class="label" id="updateHeading">100 ms update</span>
-    </div>
     <div class="canvas-wrap">
       <canvas id="fft" aria-label="Real-time frequency spectrum"></canvas>
       <div class="hint" id="hint"><div>Tap <b>Start mic</b></div></div>
@@ -358,7 +352,7 @@
         <label class="opt"><input type="radio" name="tensionUnit" value="kg">kg</label>
       </div>
     </section>
-    <section class="set-sec" aria-label="Background noise filter">
+    <section class="set-sec" aria-label="Background noise filter" hidden>
       <button id="noiseBtn" class="btn howto" type="button" aria-expanded="false" aria-controls="noiseOpts">Background noise filter</button>
       <div class="noise-opts" id="noiseOpts" role="radiogroup" aria-labelledby="noiseBtn" hidden>
         <label class="opt noise-opt">
@@ -373,6 +367,14 @@
           <span class="noise-top"><input type="radio" name="noiseFilter" value="weak"><span class="noise-name">Weak</span></span>
           <span class="noise-hint">Should be a quiet room and is more likely to recognize string pings</span>
         </label>
+      </div>
+    </section>
+    <section class="set-sec" aria-labelledby="sustainTitle">
+      <h3 class="label" id="sustainTitle">Sustain detection</h3>
+      <div class="field">
+        <label class="fname" for="sustainDom"><span>Sustain dominance</span><span class="funit">dB</span></label>
+        <input id="sustainDom" class="num" type="number" inputmode="decimal" step="any" min="0" max="60" autocomplete="off" aria-describedby="sustainDomHint">
+        <p class="fhint" id="sustainDomHint">How far a band's largest peak must be above the second peak (0–60 dB).</p>
       </div>
     </section>
     <p class="ver">Version <span id="appVersion"></span></p>
@@ -527,10 +529,15 @@
 
   var APP_VERSION = "0.56";      // release version (display only)
   var DEPLOY_DATE = "2026-12-31";          // YYYY-MM-DD deployment date, stamped by deploy.sh
-  var TICK_MS = 100;
-  var FFT_SIZE = 4096;
-  var MIN_HZ = 100;
-  var MAX_HZ = 1500;
+  var TICK_MS = 1000 * 2048 / 48000;   // fallback frame length; tick = 1000·FFT_SIZE/sampleRate (F-2.2)
+  var FFT_SIZE = 2048;
+  var MIN_HZ = 300;              // analysis range (pingDetect test build)
+  var MAX_HZ = 1700;
+  var DISPLAY_MIN_HZ = 100;      // canvas x-axis (unchanged from v0.56)
+  var DISPLAY_MAX_HZ = 1500;
+  var PING_BAND_HZ = 280;        // five equal bands A–E over 300–1700 Hz
+  var PING_BAND_COUNT = 5;
+  var PING_DB_MIN = -120;        // a band's largest peak must be strictly above this
   var MIC_AUDIO = {
     echoCancellation: false,
     noiseSuppression: false,
@@ -538,6 +545,10 @@
     channelCount: 1
   };
   var PEAK_DB_MIN = -100;
+  var SUSTAIN_DOM_DEFAULT = 15;
+  var SUSTAIN_DOM_MIN = 0;
+  var SUSTAIN_DOM_MAX = 60;
+  var STORE_DOM = "tensionlog.sustainDominance";
   var NOISE_FILTER_DEFAULT = "medium";
   var NOISE_PRESETS = {
     strong: { domDb: 15, timeMs: 200 },
@@ -586,6 +597,8 @@
     noiseBtn: document.getElementById("noiseBtn"),
     noiseOpts: document.getElementById("noiseOpts"),
     noiseRadios: document.querySelectorAll('input[name="noiseFilter"]'),
+    sustainDom: document.getElementById("sustainDom"),
+    sustainDomHint: document.getElementById("sustainDomHint"),
     appVersion: document.getElementById("appVersion"),
     racquetSelect: document.getElementById("racquetSelect"),
     historyBtn: document.getElementById("historyBtn"),
@@ -648,13 +661,15 @@
     stream: null,
     source: null,
     fftSize: FFT_SIZE,
+    tickMs: 1000 * FFT_SIZE / 48000,
     freqBuf: null,
     binHz: 0,
     windowMs: 0,
     sampleRate: 0,
-    tones: null,
-    sustainDominance: NOISE_PRESETS[NOISE_FILTER_DEFAULT].domDb,
-    sustainTime: NOISE_PRESETS[NOISE_FILTER_DEFAULT].timeMs,
+    bands: null,
+    highlights: [],
+    sustainDominance: SUSTAIN_DOM_DEFAULT,
+    sustainTime: 0,
     noiseFilter: NOISE_FILTER_DEFAULT,
     pendingAddForSave: false,
     pendingExport: null,
@@ -778,6 +793,7 @@
       state.freqBuf = new Float32Array(a.frequencyBinCount);
       state.binHz = ctx.sampleRate / a.fftSize;
       state.windowMs = 1000 * a.fftSize / ctx.sampleRate;
+      state.tickMs = state.windowMs;
     }
     return state.analyser;
   }
@@ -915,6 +931,8 @@
     state.sustain.db = null;
     state.sustain.bin = null;
     state.sustain.gapStart = null;
+    state.bands = null;
+    state.highlights = [];
     els.freq.textContent = "–";
     els.freq.className = "big idle";
     clearSavedMsg();
@@ -923,33 +941,61 @@
   }
 
   // ---------- analysis ----------
-  // The two highest local maxima ("tones") of the dB spectrum in [minHz, maxHz].
-  // A tone is a bin whose level is >= both immediate neighbours; ties go to the
-  // lower-frequency bin, and the range edges compare only with their single
-  // in-range neighbour. Each tone is refined by parabolic interpolation.
-  function findTones(freq, binHz, minHz, maxHz) {
+  // Per-band peaks (pingDetect test build, F-3.2): every local maximum of the
+  // dB spectrum in the analysis range 300–1700 Hz — a bin strictly above its
+  // lower neighbour and at least as high as its upper one (ties to the lower
+  // bin) — measured against the full spectrum so a band edge does not create a
+  // peak. The peaks are grouped into the five equal 280 Hz bands A–E, keeping
+  // the two largest peaks of each band.
+  function findBands(freq, binHz) {
     var n = freq.length;
-    var k0 = Math.max(1, Math.ceil(minHz / binHz));
-    var k1 = Math.min(n - 2, Math.floor(maxHz / binHz));
-    if (k1 < k0) return { largest: null, second: null };
-
-    var best = null, second = null;
+    var k0 = Math.max(1, Math.ceil(MIN_HZ / binHz));
+    var k1 = Math.min(n - 2, Math.floor(MAX_HZ / binHz));
+    var bands = [];
+    for (var b = 0; b < PING_BAND_COUNT; b++) bands.push({ largest: null, second: null });
+    if (k1 < k0) return bands;
     for (var k = k0; k <= k1; k++) {
       var v = freq[k];
       if (!isFinite(v)) continue;
-      var ok;
-      if (k === k0) ok = (v >= freq[k + 1]);
-      else if (k === k1) ok = (v > freq[k - 1]);
-      else ok = (v > freq[k - 1] && v >= freq[k + 1]);
-      if (!ok) continue;
-      if (!best || v > best.v) { second = best; best = { k: k, v: v }; }
-      else if (!second || v > second.v) { second = { k: k, v: v }; }
+      if (!(v > freq[k - 1] && v >= freq[k + 1])) continue;
+      var bi = Math.floor((k * binHz - MIN_HZ) / PING_BAND_HZ);
+      if (bi < 0) bi = 0;
+      if (bi >= PING_BAND_COUNT) bi = PING_BAND_COUNT - 1;
+      var pk = refineTone(k, freq, binHz);
+      var band = bands[bi];
+      if (!band.largest || pk.db > band.largest.db) {
+        band.second = band.largest;
+        band.largest = pk;
+      } else if (!band.second || pk.db > band.second.db) {
+        band.second = pk;
+      }
     }
-    if (!best) return { largest: null, second: null };
-    return {
-      largest: refineTone(best.k, freq, binHz),
-      second: second ? refineTone(second.k, freq, binHz) : null
-    };
+    return bands;
+  }
+
+  // A band qualifies (F-3.4) when its largest peak is strictly above −120 dBFS
+  // and it is the band's only peak (a single peak qualifies) or exceeds the
+  // second peak by strictly more than sustainDominance. Re-evaluated on every
+  // frame: no dwell, no latch; up to one highlight per band.
+  function bandHighlights(bands) {
+    var out = [];
+    for (var b = 0; b < bands.length; b++) {
+      var L = bands[b].largest, S = bands[b].second;
+      if (!L || !(L.db > PING_DB_MIN)) continue;
+      if (S && !(L.db - S.db > state.sustainDominance)) continue;
+      out.push({ band: b, bin: L.bin, freq: L.freq, db: L.db });
+    }
+    return out;
+  }
+
+  // Highlights whose peak bin lies on the displayed 100–1500 Hz axis (F-4.3).
+  function visibleHighlights(kStart, kEnd) {
+    var out = [];
+    var hs = state.highlights || [];
+    for (var i = 0; i < hs.length; i++) {
+      if (hs[i].bin >= kStart && hs[i].bin <= kEnd) out.push(hs[i]);
+    }
+    return out;
   }
 
   // Parabolic interpolation on the dB values of the peak bin and its neighbours.
@@ -1007,61 +1053,25 @@
     var t = (typeof tickTime === "number" ? tickTime : performance.now());
     state.analyser.getFloatFrequencyData(state.freqBuf);
     watchdog(t);
-    var tones = findTones(state.freqBuf, state.binHz, MIN_HZ, MAX_HZ);
-    state.tones = tones;
 
-    var L = tones.largest;
-    var qualifies = false;
-    if (L && L.db > PEAK_DB_MIN) {
-      qualifies = !tones.second || (L.db - tones.second.db) >= state.sustainDominance;
-    }
-
-    if (qualifies) {
-      if (state.sustain.gapStart == null) state.sustain.gapStart = t;
-      if ((t - state.sustain.gapStart) >= state.sustainTime) {
-        // the rule has matured: sustain tone active, readout live (whole Hz)
-        if (!state.sustain.active) state.lastSavedFreq = null;
-        var nf = Math.round(L.freq);
-        if (nf !== state.lastFreq) clearSavedMsg();
-        state.sustain.active = true;
-        state.sustain.freq = L.freq;
-        state.sustain.db = L.db;
-        state.sustain.bin = L.bin;
-        state.lastFreq = nf;
-        els.freq.textContent = String(nf);
-        els.freq.className = "big live";
-        updateSaveButton();
-        drawFFT();
-        return;
-      }
-    } else {
-      state.sustain.gapStart = null;
-    }
-
-    // not (yet) a sustain tone: no update; keep the last reading dimmed
-    state.sustain.active = false;
-    state.sustain.freq = null;
-    state.sustain.db = null;
-    state.sustain.bin = null;
-    if (state.lastFreq != null) {
-      els.freq.textContent = String(state.lastFreq);
-      els.freq.className = "big held";
-    } else {
-      els.freq.textContent = "–";
-      els.freq.className = "big idle";
-    }
-    updateSaveButton();
+    // pingDetect test build (F-3.4, F-3.5): per-band peak test, yellow
+    // highlights only — no Hz reading is computed, the readout stays – Hz and
+    // Save stays disabled.
+    state.bands = findBands(state.freqBuf, state.binHz);
+    state.highlights = bandHighlights(state.bands);
     drawFFT();
   }
 
   // ---------- loop ----------
+  function currentTickMs() { return state.tickMs || TICK_MS; }
   function scheduleTick() {
+    var tickMs = currentTickMs();
     var delay = Math.max(0, state.nextTick - performance.now());
     state.timer = setTimeout(function () {
       if (!state.running) return;
       var now = performance.now();
-      while (state.nextTick <= now) state.nextTick += TICK_MS;
-      tick(state.nextTick - TICK_MS); // the scheduled time of this tick
+      while (state.nextTick <= now) state.nextTick += tickMs;
+      tick(state.nextTick - tickMs); // the scheduled time of this tick
       if (state.running) scheduleTick();
     }, delay);
   }
@@ -1070,7 +1080,7 @@
     if (state.running) return;
     state.running = true;
     els.hint.hidden = true;
-    state.nextTick = performance.now() + TICK_MS;
+    state.nextTick = performance.now() + currentTickMs();
     scheduleTick();
   }
 
@@ -1111,8 +1121,8 @@
     var L = 40, R = 12, T = 22, B = 22;
     var pw = Math.max(10, W - L - R);
     var ph = Math.max(10, H - T - B);
-    var xMin = MIN_HZ; // 100 Hz at the left edge
-    var xMax = niceCeil(Math.max(500, MAX_HZ)); // 1500 Hz at the right edge
+    var xMin = DISPLAY_MIN_HZ; // 100 Hz at the left edge (canvas unchanged from v0.56)
+    var xMax = niceCeil(Math.max(500, DISPLAY_MAX_HZ)); // 1500 Hz at the right edge
     function xAt(f) { return L + ((f - xMin) / (xMax - xMin)) * pw; }
     var mono = "10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 
@@ -1181,12 +1191,12 @@
       c.fillStyle = grad;
       c.fill();
 
-      // sustain-tone highlight (F-4.3): translucent yellow band across the plot
-      var sus = state.sustain;
-      var susOn = sus.active && sus.bin != null && isFinite(sus.db) && isFinite(sus.freq);
-      if (susOn) {
-        var bx1 = Math.max(L, xAt(sus.freq - HL_BINS * binHz));
-        var bx2 = Math.min(L + pw, xAt(sus.freq + HL_BINS * binHz));
+      // per-band ping highlights (F-4.3): translucent yellow band across the plot
+      var hls = visibleHighlights(kStart, kEnd);
+      for (var hi = 0; hi < hls.length; hi++) {
+        var hlf = hls[hi].freq;
+        var bx1 = Math.max(L, xAt(hlf - HL_BINS * binHz));
+        var bx2 = Math.min(L + pw, xAt(hlf + HL_BINS * binHz));
         c.fillStyle = "rgba(255,214,64," + HL_ALPHA + ")";
         c.fillRect(bx1, T, Math.max(1, bx2 - bx1), ph);
       }
@@ -1205,10 +1215,10 @@
       c.lineJoin = "round";
       c.stroke();
 
-      // sustain-tone highlight (F-4.3): trace segment redrawn in yellow (no dot, no guide)
-      if (susOn) {
-        var hkStart = Math.max(kStart, sus.bin - HL_BINS);
-        var hkEnd = Math.min(kEnd, sus.bin + HL_BINS);
+      // per-band ping highlights (F-4.3): trace segment redrawn in yellow (no dot, no guide)
+      for (var hj = 0; hj < hls.length; hj++) {
+        var hkStart = Math.max(kStart, hls[hj].bin - HL_BINS);
+        var hkEnd = Math.min(kEnd, hls[hj].bin + HL_BINS);
         var hk;
         c.beginPath();
         for (hk = hkStart; hk <= hkEnd; hk++) {
@@ -2463,6 +2473,24 @@
     });
   });
 
+  // ---------- sustain dominance setting (pingDetect test build, F-7.4) ----------
+  function setSustainDominance(raw, save) {
+    var v = parseSetting(String(raw));
+    if (!validSetting(v, SUSTAIN_DOM_MIN, SUSTAIN_DOM_MAX)) {
+      if (els.sustainDom) els.sustainDom.value = String(state.sustainDominance);
+      return false;
+    }
+    state.sustainDominance = v;
+    if (save) storeStr(STORE_DOM, String(v));
+    if (els.sustainDom) els.sustainDom.value = String(v);
+    return true;
+  }
+  if (els.sustainDom) {
+    els.sustainDom.addEventListener("change", function () {
+      setSustainDominance(this.value, true);
+    });
+  }
+
   // ---------- settings panel ----------
   function openSettings() {
     renderRacquetList();
@@ -2555,7 +2583,10 @@
   els.appVersion.textContent = APP_VERSION +
     (fmtDeployDate(DEPLOY_DATE) ? " · " + fmtDeployDate(DEPLOY_DATE) : "");
   setupCanvases();
-  applyNoiseFilter(readStr(STORE_NOISE, validNoiseFilter) || NOISE_FILTER_DEFAULT, false);
+  var domStored = readStr(STORE_DOM, function (v) {
+    return validSetting(parseSetting(v), SUSTAIN_DOM_MIN, SUSTAIN_DOM_MAX);
+  });
+  setSustainDominance(domStored != null ? domStored : String(SUSTAIN_DOM_DEFAULT), false);
   initUnitSettings();
   updateRacquetSelect();
   updateSaveButton();

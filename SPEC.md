@@ -136,7 +136,7 @@ From v0.53 the app also keeps a record of measurements. The user keeps a list of
 ### 3.3 Ping detection (F-3)
 
 - **F-3.1** The search range is fixed at **300–1700 Hz** in the pingDetect test build (v0.56 used 100–1500 Hz). It is split into five equal 280 Hz sub-ranges ("bands"), lettered **A–E**: **A** 300–580, **B** 580–860, **C** 860–1140, **D** 1140–1420, **E** 1420–1700 Hz. A bin belongs to the band whose frequency range contains its centre frequency (low edge inclusive, high edge exclusive; E includes 1700 Hz). At 48 kHz (23.44 Hz bins) each band holds about 12 bins; at 44.1 kHz (21.53 Hz bins) about 13.
-- **F-3.2** On every FFT frame (F-2.2) the dB spectrum is scanned for **local maxima (peaks)**: a bin whose level is at least as high as both immediate neighbours (ties go to the lower-frequency bin; the first and last bin of the 300–1700 Hz range compare only with their single in-range neighbour). Peaks are evaluated on the full spectrum, so a bin at a band edge must also beat its neighbour in the adjacent band (a band edge does not by itself create a peak). In **each band** separately, the **largest peak** `L1` and the **second-largest peak** `L2` within that band are taken; a band with a single peak has `L2 = null`; a band with no local maximum at all yields nothing (it can never highlight).
+- **F-3.2** On every FFT frame (F-2.2) the dB spectrum is scanned for **local maxima (peaks)**: a bin whose level is strictly above its lower neighbour and at least as high as its upper neighbour (so ties go to the lower-frequency bin), compared against both immediate neighbours in the full spectrum — a bin at a band edge must also beat its neighbour in the adjacent band, so a band edge does not by itself create a peak. In **each band** separately, the **largest peak** `L1` and the **second-largest peak** `L2` within that band are taken; a band with a single peak has `L2 = null`; a band with no local maximum at all yields nothing (it can never highlight).
 - **F-3.3** Each peak's frequency is refined by parabolic interpolation on the dB values of the peak bin and its two neighbours — unchanged from v0.56:
 
   `δ = 0.5·(α − γ) / (α − 2β + γ)`, clamped to ±0.5; `f = (k + δ) · binWidth`
@@ -639,12 +639,18 @@ Run on a phone at the deployed HTTPS URL, then again from the installed icon.
 
 ### 8.9 Verification record — pingDetect test build
 
-**Status:** spec only on branch `pingDetect` (2 Jan 2027) — the code changes of F-2, F-3 and F-4 have not been made yet; nothing is deployed (production and staging remain v0.56, cache `tensionlog-v21`).
+**Status:** implemented on branch `pingDetect` (2 Jan 2027) and verified in-container (Chromium: synthetic spectra through the real tick loop and a stubbed microphone session); **not deployed** — production and staging remain v0.56, cache `tensionlog-v21`.
 
 | Check | Result |
 | ----- | ------ |
-| pingDetect test build | **not yet built** — spec drafted 2 Jan 2027 |
-| Automated QA, staging deployment, manual device tests | **pending** |
+| `node --check` on extracted script | pass |
+| Build markers (pingDetect) | `FFT_SIZE = 2048`; `TICK_MS = 1000·2048/48000` fallback and runtime `state.tickMs = windowMs`; `MIN_HZ = 300`, `MAX_HZ = 1700`; `DISPLAY_MIN_HZ = 100`, `DISPLAY_MAX_HZ = 1500`; `PING_BAND_HZ = 280`, `PING_BAND_COUNT = 5`, `PING_DB_MIN = −120`; `SUSTAIN_DOM_DEFAULT = 15`, range 0–60, `STORE_DOM = "tensionlog.sustainDominance"`; `findBands`, `bandHighlights`, `visibleHighlights`; no `findTones`, `state.tones` or `updateHeading`; Background noise filter section `hidden` |
+| UI baseline (fresh profile) | No FFT heading; readout `– Hz` (`big idle`), Save disabled; x-axis 100–1500 Hz with ticks `100`, `500`, `1k`, `1.5k` and no band labels; Settings: **Why TensionLog**, **How to use**, **Install as PWA**, **Tension**, **Sustain detection** → **Sustain dominance** `dB` field `15` (type number, min 0, max 60, step any, hint `How far a band's largest peak must be above the second peak (0–60 dB).`), Background noise filter section hidden; `localStorage` empty; `Version 0.56 · 31 Dec 2026` |
+| Detection logic (synthetic spectra, binHz 48000/2048) | Single peak 700 Hz at −60 dBFS → band B peak 703.1 Hz, highlight B; same at −125 dBFS → no highlight; 1000 Hz −60 dBFS + 1100 Hz −80 dBFS (20 dB) → highlight C 1007.8 Hz; gap 10 dB → none; gap exactly 15 dB → none (strict `>`); one peak in each band (400/700/1000/1300/1600 Hz) → five highlights; the 1600 Hz peak (bin 68) is outside the displayed bins (5–64) and is not drawn |
+| Live analyser path (44.1 kHz) | Running `AudioContext`, analyser 2048, smoothing 0.15: 400 Hz −46.2 dBFS, 1000 Hz −40.6 dBFS, 1600 Hz −43.3 dBFS (band E second peak −103.5) → highlights A 399.9, C 1000.1, E 1600.1; only A and C drawn on the 100–1500 Hz canvas (yellow band + trace segment, screenshot); readout `–`, Save disabled |
+| Mic session loop (stubbed stream, real click) | **Start mic** → **Stop mic**, hint hidden, `state.running` true; `tickMs = windowMs = 46.44 ms` at 44.1 kHz; synthetic spectrum fed through the running loop → bands B 710.6, C 990.5, D 1205.9, E 1593.5 with three visible highlights drawn (headless timers throttled, so cadence not timed); **Stop mic** → running false, **Start mic**, hint back, highlights 0, bands `null`, readout `–` |
+| Settings field | `20` → stored `"20"`, state 20; `61` and empty → field reverts to 20, storage unchanged; `12.5` accepted → `"12.5"`, state 12.5; reload with stored `30` → field 30, state 30; stored `99` → field 15, state 15, stored value left `99`; no stored value → 15, nothing written |
+| Staging deployment / manual device tests | **not deployed; pending** |
 
 ---
 
@@ -709,7 +715,7 @@ Run on a phone at the deployed HTTPS URL, then again from the installed icon.
 
 **Bands.** 300–1700 Hz split into five equal 280 Hz bands: A 300–580, B 580–860, C 860–1140, D 1140–1420, E 1420–1700 Hz. A bin belongs to the band containing its centre frequency (low edge inclusive, high edge exclusive; E includes 1700 Hz).
 
-**Peaks.** Local maxima of the dB spectrum `S`: a bin whose level is ≥ both immediate neighbours (ties to the lower-frequency bin; the range edges compare with their single in-range neighbour); peaks are evaluated on the full 300–1700 Hz spectrum so a band edge alone does not create a peak. In each band take the two largest peaks `L1` (largest) and `L2` (second largest, or none — a band with a single peak has `L2 = null` and qualifies on its level alone; a band with no peak yields nothing). Peak frequency by parabolic interpolation on the three dB values around the peak:
+**Peaks.** Local maxima of the dB spectrum `S`: a bin whose level is strictly above its lower neighbour and ≥ its upper neighbour (ties to the lower-frequency bin), compared with both immediate neighbours in the full spectrum so a band edge alone does not create a peak. In each band take the two largest peaks `L1` (largest) and `L2` (second largest, or none — a band with a single peak has `L2 = null` and qualifies on its level alone; a band with no peak yields nothing). Peak frequency by parabolic interpolation on the three dB values around the peak:
 
 ```
 δ   = 0.5 · (α − γ) / (α − 2β + γ)      (clamped to [−0.5, +0.5])
