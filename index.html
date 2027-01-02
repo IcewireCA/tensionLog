@@ -679,6 +679,7 @@
     windowMs: 0,
     sampleRate: 0,
     bands: null,
+    bandGap: [null, null, null, null, null],
     highlights: [],
     sustainDominance: SUSTAIN_DOM_DEFAULT,
     sustainTime: SUSTAIN_TIME_DEFAULT,
@@ -944,6 +945,7 @@
     state.sustain.bin = null;
     state.sustain.gapStart = null;
     state.bands = null;
+    state.bandGap = [null, null, null, null, null];
     state.highlights = [];
     els.freq.textContent = "–";
     els.freq.className = "big idle";
@@ -1066,46 +1068,51 @@
     state.analyser.getFloatFrequencyData(state.freqBuf);
     watchdog(t);
 
-    // pingDetect test build (F-3.4, F-3.5): per-band qualifying tones, then
-    // the sustain-time dwell. A ping is valid once a qualifying tone has held
-    // continuously for sustainTime: the readout tracks the largest qualifying
-    // tone live, Save is enabled and its peak is highlighted. With no
-    // qualifying tone the dwell resets and the last reading is held, dimmed.
+    // pingDetect test build (F-3.4, F-3.5): each band is evaluated on its own.
+    // A band qualifies when its largest peak is above −120 dBFS and beats the
+    // band's second peak by more than sustainDominance. The band's qualifying
+    // tone is valid once the band has qualified continuously for sustainTime
+    // (per-band dwell, reset on any non-qualifying frame). Every valid tone is
+    // highlighted; the readout uses the loudest valid tone across the bands.
     state.bands = findBands(state.freqBuf, state.binHz);
-    var cands = bandHighlights(state.bands);
-    var cand = null;
-    for (var ci = 0; ci < cands.length; ci++) {
-      if (!cand || cands[ci].db > cand.db) cand = cands[ci];
-    }
-
-    if (cand) {
-      if (state.sustain.gapStart == null) state.sustain.gapStart = t;
-      if ((t - state.sustain.gapStart) >= state.sustainTime) {
-        if (!state.sustain.active) state.lastSavedFreq = null;
-        var nf = Math.round(cand.freq);
-        if (nf !== state.lastFreq) clearSavedMsg();
-        state.sustain.active = true;
-        state.sustain.freq = cand.freq;
-        state.sustain.db = cand.db;
-        state.sustain.bin = cand.bin;
-        state.lastFreq = nf;
-        els.freq.textContent = String(nf);
-        els.freq.className = "big live";
-        state.highlights = [cand];
-        updateSaveButton();
-        drawFFT();
-        return;
+    var valid = [];
+    for (var bi = 0; bi < state.bands.length; bi++) {
+      var bd = state.bands[bi], Lb = bd.largest, Sb = bd.second;
+      var q = !!(Lb && Lb.db > PING_DB_MIN && (!Sb || (Lb.db - Sb.db) > state.sustainDominance));
+      if (!q) { state.bandGap[bi] = null; continue; }
+      if (state.bandGap[bi] == null) state.bandGap[bi] = t;
+      if ((t - state.bandGap[bi]) >= state.sustainTime) {
+        valid.push({ band: bi, bin: Lb.bin, freq: Lb.freq, db: Lb.db });
       }
-    } else {
-      state.sustain.gapStart = null;
+    }
+    state.highlights = valid;
+
+    var best = null;
+    for (var vi = 0; vi < valid.length; vi++) {
+      if (!best || valid[vi].db > best.db) best = valid[vi];
     }
 
-    // not (yet) a valid ping: no update; keep the last reading dimmed
+    if (best) {
+      if (!state.sustain.active) state.lastSavedFreq = null;
+      var nf = Math.round(best.freq);
+      if (nf !== state.lastFreq) clearSavedMsg();
+      state.sustain.active = true;
+      state.sustain.freq = best.freq;
+      state.sustain.db = best.db;
+      state.sustain.bin = best.bin;
+      state.lastFreq = nf;
+      els.freq.textContent = String(nf);
+      els.freq.className = "big live";
+      updateSaveButton();
+      drawFFT();
+      return;
+    }
+
+    // no valid tone: no update; keep the last reading dimmed
     state.sustain.active = false;
     state.sustain.freq = null;
     state.sustain.db = null;
     state.sustain.bin = null;
-    state.highlights = [];
     if (state.lastFreq != null) {
       els.freq.textContent = String(state.lastFreq);
       els.freq.className = "big held";
