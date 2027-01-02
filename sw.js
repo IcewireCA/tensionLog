@@ -1,5 +1,5 @@
 /* tensionLog — service worker: precache the shell, serve cache-first, auto-update (F-5.2, F-5.8). */
-const CACHE = "tensionlog-v21";
+const CACHE = "tensionlog-v22";
 const CACHE_PREFIX = "tensionlog-v";
 const ASSETS = [
   "./",
